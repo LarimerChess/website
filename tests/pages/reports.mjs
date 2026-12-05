@@ -448,11 +448,13 @@ const missedPage = await mocked("/td/ excusing missed rounds", (p) => missedRule
 await signIn(missedPage);
 await missedPage.waitForSelector('.run-byes-all select[aria-label="Fay (1100), round 3"]');
 await missedPage.waitForSelector('.td-entries select[aria-label="Round 1 bye for Fay"]');
-const recordedByeShown = await missedPage.$eval('.td-entries select[aria-label="Round 1 bye for Fay"]', (s) => s.value === "half" && s.disabled);
+const recordedByeShown = await missedPage.$eval('.td-entries select[aria-label="Round 1 bye for Fay"]', (s) => s.value === "half" && !s.disabled);
 const playedRequestCleared = await missedPage.$eval('.td-entries select[aria-label="Round 1 bye for Ann"]', (s) => s.value === "" && s.disabled);
 const protectedPlayers = await missedPage.$$eval("#run-bye-player option", (os) => os.map((o) => o.value));
-await missedPage.select('.run-byes-all select[aria-label="Fay (1100), round 2"]', "half");
-await missedPage.waitForFunction(() => document.querySelector(".run-status").textContent.includes("round 2: Half-point bye"));
+await missedPage.select('.td-entries select[aria-label="Round 2 bye for Fay"]', "half");
+await missedPage.waitForFunction(() => document.querySelector('.run-byes-all select[aria-label="Fay (1100), round 2"]').value === "half");
+const scoreAfterEntryEdit = await missedPage.$$eval(".run-standings tbody tr", (rows) =>
+  [...rows].find((row) => row.cells[1].textContent.includes("Fay"))?.cells[3].textContent);
 await missedPage.select("#run-bye-player", "66666666");
 await missedPage.select("#run-bye-round", "Round 3");
 const missedKinds = await missedPage.$$eval("#run-bye-kind option", (os) => os.map((o) => o.value));
@@ -462,9 +464,9 @@ await missedPage.waitForFunction(() => document.querySelector(".run-status").tex
 const excused = missedRules.calls.filter((c) => c.action === "byeKind");
 const fayScore = Pairing.standings(missedRules.held).find((p) => p.id === "66666666").score;
 const entryByes = await missedPage.$$eval('.td-entries select[aria-label$="bye for Fay"]', (ss) => ss.map((s) => s.value));
-recordedByeShown && playedRequestCleared && entryByes.join() === "half,half,half"
-  ? pass("TD entries show recorded past byes, clear requests for rounds actually played, and update immediately after reclassification")
-  : fail(`TD entries recorded byes: ${JSON.stringify({ recordedByeShown, playedRequestCleared, entryByes })}`);
+recordedByeShown && playedRequestCleared && scoreAfterEntryEdit === "1" && entryByes.join() === "half,half,half"
+  ? pass("TD entries edit posted byes after play ends, update standings immediately, and protect games already played")
+  : fail(`TD entries recorded byes: ${JSON.stringify({ recordedByeShown, playedRequestCleared, scoreAfterEntryEdit, entryByes })}`);
 protectedPlayers.join() === "55555555,66666666" && missedKinds.includes("half") && fayScore === 1.5
   && excused.map((p) => `${p.id}/${p.number}/${p.kind}`).join() === "66666666/2/half,66666666/3/half"
   ? pass("TD can excuse multiple missed past rounds, including the last and withdrawn rounds, while wins, losses, and draws stay protected")

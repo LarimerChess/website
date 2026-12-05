@@ -1012,7 +1012,7 @@ function renderByesAll() {
   const parts = Pairing.sections(forEngine(current)).filter((s) => s.players.length);
   const missing = (s, r, i) => (current.rounds[s.first + i - 1].posted ? s.players.filter((p) =>
     !r.games.some((g) => g.white === p.id || g.black === p.id) && !r.byes.some((b) => b.id === p.id))
-    .map((p) => ({ id: p.id, points: 0, kind: "unplayed", missing: r }))
+    .map((p) => ({ id: p.id, points: 0, kind: "unplayed", missing: true }))
     : []);
   const rows = parts.flatMap((s) => s.rounds.flatMap((r, i) => [...r.byes, ...missing(s, r, i)].map((b) => {
     const row = document.createElement("tr");
@@ -1024,30 +1024,9 @@ function renderByesAll() {
     select.setAttribute("aria-label", `${nameOf(b.id)}, ${where}`);
     const kind = Pairing.byeKind(b);
     for (const [value, text] of Object.entries(BYE_LABELS)) select.append(option(value, text, value === kind));
-    select.addEventListener("change", async () => {
-      const problem = postedByeProblem(s, i, b.id, select.value);
-      if (problem) {
-        select.value = kind;
-        return void refuse(problem, runStatus);
-      }
-      const [event, date] = keyParts();
-      select.disabled = true;
-      const result = await call("byeKind", { event, date, number: s.first + i, id: b.id, kind: select.value, section: s.key });
-      select.disabled = false;
-      if (!result.ok) {
-        select.value = kind;
-        return void (runStatus.textContent = result.error);
-      }
-      b.kind = select.value;
-      b.points = Pairing.BYE_KINDS[select.value];
-      if (b.missing) {
-        current.rounds[s.first + i - 1].byes.push({ id: b.id, points: b.points, kind: b.kind, section: s.key });
-        delete b.missing;
-      }
-      runStatus.textContent = `${nameOf(b.id)}, ${where}: ${BYE_LABELS[select.value]}.${result.warning ? " Warning: " + result.warning : ""}`;
-      renderStandings();
-      renderGiveBye();
-    });
+    select.dataset.was = kind;
+    select.addEventListener("change", () => changePostedBye(select,
+      { s, n: s.first + i, posted: true, bye: b.missing ? undefined : b, kind }, b.id, select.value, runStatus, where));
     row.insertCell().append(select);
     return row;
   })));
@@ -1073,6 +1052,55 @@ function postedByeProblem(s, i, id, kind) {
   return byeProblemsIn(s, s.first + i, r.games, [...others, { id, kind }])[0] || "";
 }
 
+function postedByeSlot(s, n, id) {
+  const r = s.rounds[n - s.first];
+  if (!r || !sectionPosted(n, s.key) || r.games.some((g) => g.white === id || g.black === id)) return null;
+  const bye = r.byes.find((b) => b.id === id);
+  return { s, n, posted: true, bye, kind: bye ? Pairing.byeKind(bye) : "unplayed" };
+}
+
+async function savePostedBye(t, slot, id, kind) {
+  const [event, date] = t.key.split("/");
+  const result = await call("byeKind", { event, date, number: slot.n, id, kind, section: slot.s.key });
+  if (result.ok) {
+    const fields = { kind, points: Pairing.BYE_KINDS[kind] };
+    const byes = t.rounds[slot.n - 1].byes;
+    const bye = slot.bye || byes.find((b) => b.id === id && (b.section || "") === slot.s.key);
+    if (bye) Object.assign(bye, fields);
+    else byes.push({ id, section: slot.s.key, ...fields });
+    if (current === t && choice.value === t.key && reportReady(t)) syncReport(t.key, t);
+  }
+  return result;
+}
+
+async function changePostedBye(select, slot, id, kind, status, where) {
+  const problem = slotProblem(slot, id, kind);
+  if (problem) {
+    select.value = select.dataset.was;
+    return void refuse(problem, status);
+  }
+  const t = current;
+  const label = nameOf(id);
+  select.disabled = true;
+  try {
+    const result = await savePostedBye(t, slot, id, kind);
+    if (!result.ok) {
+      select.value = select.dataset.was;
+      return void (status.textContent = result.error);
+    }
+    if (current !== t || choice.value !== t.key) return;
+    status.textContent = `${label}, ${where}: ${BYE_LABELS[kind]}.${result.warning ? " Warning: " + result.warning : ""}`;
+    renderStandings();
+    renderByesAll();
+    renderGiveBye();
+  } catch {
+    select.value = select.dataset.was;
+    status.textContent = "Couldn't reach the registration service. Try again.";
+  } finally {
+    select.disabled = false;
+  }
+}
+
 const giveBye = document.querySelector(".run-give-bye");
 const FUTURE_LABELS = { play: "Plays", half: "Half-point bye (½), asked for", zero: "Zero-point bye (0), asked for" };
 
@@ -1092,9 +1120,8 @@ function byeSlots(p) {
         const kind = (p.byes || []).map(Number).includes(n) ? "half" : (p.zeroByes || []).map(Number).includes(n) ? "zero" : "play";
         return swiss ? [{ s, n, posted: false, kind }] : [];
       }
-      if (!current.rounds[n - 1].posted || r.games.some((g) => g.white === p.id || g.black === p.id)) return [];
-      const bye = r.byes.find((b) => b.id === p.id);
-      return [{ s, n, posted: true, bye, kind: bye ? Pairing.byeKind(bye) : "unplayed" }];
+      const slot = postedByeSlot(s, n, p.id);
+      return slot ? [slot] : [];
     });
   });
 }
@@ -1161,11 +1188,8 @@ giveBye.addEventListener("submit", async (event) => {
   runStatus.textContent = "Saving the bye…";
   try {
     if (slot.posted) {
-      const result = await call("byeKind", { event: eventName, date, number: slot.n, id: p.id, kind: kind.value, section: slot.s.key });
+      const result = await savePostedBye(current, slot, p.id, kind.value);
       if (!result.ok) return void (runStatus.textContent = result.error);
-      const points = Pairing.BYE_KINDS[kind.value];
-      if (slot.bye) Object.assign(slot.bye, { kind: kind.value, points });
-      else current.rounds[slot.n - 1].byes.push({ id: p.id, points, kind: kind.value, section: slot.s.key });
       runStatus.textContent = `${where}: ${BYE_LABELS[kind.value]}.${result.warning ? " Warning: " + result.warning : ""}`;
     } else {
       // The entry keeps the byes asked for, and the script copies them to the player.

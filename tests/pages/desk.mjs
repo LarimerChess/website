@@ -313,8 +313,8 @@ JSON.stringify(nightsCheckin) === JSON.stringify([["Cal", "play"], ["Dee (entere
   : fail(`TD desk check-in by nights: ${JSON.stringify(nightsCheckin)}`);
 JSON.stringify(monthByesEarly) === JSON.stringify(["2026-10-19", "2026-10-26"]) && monthByesRedrawn
   && JSON.stringify(monthByesLoaded) === JSON.stringify(["2026-10-12 (zero)", "2026-10-19", "2026-10-26"])
-  && monthByeCheckin?.replaceAll(" ", " ") === "2 (October 19)" && JSON.stringify(monthByesFixed) === JSON.stringify(["2026-10-12"])
-  ? pass("TD desk shows a started month's nights, past ones too and a paired one fixed, once its tournament loads, and check-in follows a bye saved from the entries")
+  && monthByeCheckin?.replaceAll(" ", " ") === "2 (October 19)" && monthByesFixed.length === 0
+  ? pass("TD desk shows a started month's nights, including an editable posted bye, and check-in follows an advance bye saved from entries")
   : fail(`TD desk month byes: ${JSON.stringify({ monthByesEarly, monthByesRedrawn, monthByesLoaded, monthByesFixed, monthByeCheckin })}`);
 await monthByePage.select('.run-byes-all select[aria-label="Ann (1900), round 1"]', "half");
 await monthByePage.waitForFunction(() => document.querySelector('.td-entries select[data-round="2026-10-12"]').value === "half");

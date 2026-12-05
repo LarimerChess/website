@@ -487,35 +487,42 @@ function showRegisterByes(keep = false) {
   tdByes.hidden = !rounds.length;
 }
 
-/** An entry's Byes: a menu for each round or night it can ask to miss, to play or ask for a half-point or zero-point
- *  bye, saved as soon as it changes, then in words any asked for that no menu shows, as when the rounds aren't known.
- *  Posted rounds show their recorded byes; a paired round's menu is fixed. */
+/** An entry's Byes: advance requests and corrections to posted rounds without a game. */
 function showEntryByes(cell, e) {
   const [eventName] = choice.value.split("/");
   const month = e.date?.length === 7;
   const key = month ? `${eventName}/${e.date}` : choice.value;
   const t = loadedTournament?.key === key ? loadedTournament : null;
   const player = t?.players.find((p) => p.id === e.id);
+  const section = player && Pairing.sections(forEngine(t)).find((s) =>
+    !s.extra && s.players.some((p) => p.id === e.id));
   const rounds = month ? byeRounds(key)
     : choices.find((c) => c.key === choice.value)?.kind === "entry" ? byeRounds(choice.value) : [];
   const asked = e.byes || [], zeros = e.zeroByes || [];
-  const menus = rounds.map(({ value, label, paired }) => {
-    const menu = Object.assign(document.createElement("select"), { disabled: paired });
+  const menus = rounds.map(({ value, label, paired }, i) => {
+    const number = i + 1;
+    const posted = section && sectionPosted(number, section.key);
+    const slot = posted && postedByeSlot(section, number, e.id);
+    const menu = Object.assign(document.createElement("select"), {
+      disabled: t?.status === "rated" || (paired && !slot),
+    });
     menu.append(option("", "–", false), option("half", "½", false), option("zero", "0", false));
-    const round = t?.rounds[t.roundDates ? t.roundDates.indexOf(value) : Number(value) - 1];
-    const recorded = round?.posted && player;
-    const bye = recorded && round.byes.find((b) => b.id === e.id && (b.section || "") === (player.section || ""));
-    const kind = bye ? Pairing.byeKind(bye) : "";
-    if (kind === "bye") menu.append(option("bye", "1", false));
-    menu.value = recorded ? (kind === "unplayed" ? "" : kind)
+    if (slot) {
+      menu.options[0].textContent = "Unplayed";
+      if (!slotProblem(slot, e.id, "bye")) menu.append(option("bye", "1", false));
+    }
+    menu.value = posted ? (!slot || slot.kind === "unplayed" ? "" : slot.kind)
       : asked.includes(value) ? "half" : zeros.includes(value) ? "zero" : "";
     menu.dataset.round = value;
     menu.dataset.was = menu.value;
     menu.setAttribute("aria-label", `${label} bye for ${e.name}`);
-    menu.addEventListener("change", () => saveEntryByes(cell, e, menu));
+    menu.addEventListener("change", () => slot
+      ? changePostedBye(menu, slot, e.id, menu.value || "unplayed", deskStatus, label)
+      : saveEntryByes(cell, e, menu));
     const wrap = document.createElement("label");
-    // The script refuses a paired round's change from here, even the TD's.
-    if (paired) wrap.title = "Already paired: change it under Standings and byes, in Give a bye.";
+    if (t?.status === "rated") wrap.title = "US Chess has rated this tournament.";
+    else if (paired && !slot) wrap.title = posted ? "This player has a game that round."
+      : "Already paired: edit the pairings to change this round.";
     // A round shows its number alone, to keep the table narrow.
     wrap.append(`${month ? label : value} `, menu);
     return wrap;
