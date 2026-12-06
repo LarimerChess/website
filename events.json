@@ -23,62 +23,6 @@
   "description": "Cost: entry fee; amounts on the tournament page.\nTime control: All Rounds G/90, +30 seconds increment\n\n2026 WINTER SPRINGS OPEN (Buck’s Legacy), a weekend chess tournament.\n\nRun by Denver Chess Club. Not organized by the Larimer County Chess Club.\n\nDetails and registration: https://coloradochess.com/tournament/2026-winter-springs-open-bucks-legacy/\n\nHyatt Place Colorado Springs/Garden of the Gods 503 West Garden of the Gods Road Colorado Springs\nColorado, 80907  I-25 to Exit 146, go West, on South side behind In-N-Out"
  },
  {
-  "title": "Chessmates Scholastic Tournament (K–12)",
-  "calendar": "community",
-  "organizer": "Chessmates",
-  "tags": [
-   "tournament",
-   "youth",
-   "rated"
-  ],
-  "url": "https://chessmatesfc.com/tournaments/",
-  "price": "",
-  "pairing": "",
-  "rounds": "",
-  "page": "",
-  "start": "2026-12-05T08:15:00-07:00",
-  "end": "2026-12-05T14:00:00-07:00",
-  "allDay": false,
-  "location": "CEC High School, 4424 Innovation Dr, Fort Collins, CO 80525",
-  "place": {
-   "name": "CEC High School",
-   "street": "4424 Innovation Dr",
-   "city": "Fort Collins",
-   "region": "CO",
-   "zip": "80525"
-  },
-  "city": "Fort Collins",
-  "description": "Cost: $30 entry (fall or spring bundles available).\n\nChessmates scholastic tournament for students in kindergarten through 12th grade. Five rounds of about an hour each, in sections by grade level or US Chess rating (800+). Check-in from 8:15 AM; round 1 starts at 9:00 AM sharp; done by about 2:00 PM, with an optional awards ceremony.\n\nThe section for players rated 800 and above is US Chess rated and needs a current US Chess ID; grade-level sections don't need a US Chess membership.\n\nRegister by the Friday before; day-of registration closes at 8:30 AM and may start with a round-one bye.\n\nRun by Chessmates. Not organized by the Larimer County Chess Club.\n\nDetails and registration: https://chessmatesfc.com/tournaments/\n\nCEC High School\n4424 Innovation Dr, Fort Collins, CO 80525"
- },
- {
-  "title": "Chessmates Scholastic Tournament (K–12)",
-  "calendar": "community",
-  "organizer": "Chessmates",
-  "tags": [
-   "tournament",
-   "youth",
-   "rated"
-  ],
-  "url": "https://chessmatesfc.com/tournaments/",
-  "price": "",
-  "pairing": "",
-  "rounds": "",
-  "page": "",
-  "start": "2026-12-05T08:15:00-07:00",
-  "end": "2026-12-05T14:00:00-07:00",
-  "allDay": false,
-  "location": "CEC High School, 4424 Innovation Dr, Fort Collins, CO 80525",
-  "place": {
-   "name": "CEC High School",
-   "street": "4424 Innovation Dr",
-   "city": "Fort Collins",
-   "region": "CO",
-   "zip": "80525"
-  },
-  "city": "Fort Collins",
-  "description": "Cost: $30 entry (fall or spring bundles available).\n\nChessmates scholastic tournament for students in kindergarten through 12th grade. Five rounds of about an hour each, in sections by grade level or US Chess rating (800+). Check-in from 8:15 AM; round 1 starts at 9:00 AM sharp; done by about 2:00 PM, with an optional awards ceremony.\n\nThe section for players rated 800 and above is US Chess rated and needs a current US Chess ID; grade-level sections don't need a US Chess membership.\n\nRegister by the Friday before; day-of registration closes at 8:30 AM and may start with a round-one bye.\n\nRun by Chessmates. Not organized by the Larimer County Chess Club.\n\nDetails and registration: https://chessmatesfc.com/tournaments/\n\nCEC High School\n4424 Innovation Dr, Fort Collins, CO 80525"
- },
- {
   "title": "Drop-In Open Chess (ages 55+) at Chilson Senior Center",
   "calendar": "community",
   "organizer": "Chilson Senior Center",
@@ -4718,5 +4662,34 @@
   },
   "city": "Fort Collins",
   "description": "Cost: not published. Ask the organizer via the announcement below.\n\nWeekly chess on Thursdays from 8:30 PM to midnight. All skill levels are welcome. The organizer advertises drink prizes. Guests under 18 must be accompanied by a parent.\n\nRun by NOCO Kava Chess Club.\n\nDetails: https://www.reddit.com/r/FortCollins/comments/1y24ysf/fort_collins_chess_club/\n\nNOCO Kava\n122 W Laurel St, Fort Collins, CO 80524"
+ },
+ {
+  "title": "Drop-In Open Chess (ages 55+) at Chilson Senior Center",
+  "calendar": "community",
+  "organizer": "Chilson Senior Center",
+  "tags": [
+   "casual",
+   "senior",
+   "cost-unknown",
+   "weekly"
+  ],
+  "url": "https://www.lovgov.org/services/parks-recreation/chilson-senior-center",
+  "price": "",
+  "pairing": "",
+  "rounds": "",
+  "page": "",
+  "start": "2027-03-05T13:00:00-07:00",
+  "end": "2027-03-05T16:30:00-07:00",
+  "allDay": false,
+  "location": "Chilson Senior Center, 700 E 4th St, Loveland, CO 80537",
+  "place": {
+   "name": "Chilson Senior Center",
+   "street": "700 E 4th St",
+   "city": "Loveland",
+   "region": "CO",
+   "zip": "80537"
+  },
+  "city": "Loveland",
+  "description": "Cost: not published; ask the center at 970-962-2783 or chilson@cityofloveland.org.\n\nDrop-In Open Chess Challenge for adults 55 and over, Mondays, Wednesdays, and Fridays, 1:00 – 4:30 PM, in the senior lobby of the Chilson Senior Center. Bring a chessboard. No chess on days the center is closed.\n\nRun by the City of Loveland's Chilson Senior Center. Not organized by the Larimer County Chess Club.\n\nDetails: https://www.lovgov.org/services/parks-recreation/chilson-senior-center\n\nChilson Senior Center\n700 E 4th St, Loveland, CO 80537"
  }
 ]
