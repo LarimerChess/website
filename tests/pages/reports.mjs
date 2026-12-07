@@ -357,12 +357,12 @@ await signIn(finalPage);
 await finalPage.waitForSelector('.run-this-round[data-id="33333333"]');
 await finalPage.select('.run-this-round[data-id="33333333"]', "half");
 await press(finalPage, ".run-pair");
-await finalPage.waitForFunction(() => document.querySelector(".run-notes")?.textContent.includes("22C4"));
+await finalPage.waitForFunction(() => document.querySelector(".run-notes")?.textContent.includes("second-to-last round"));
 await press(finalPage, ".run-post");
 await finalPage.waitForFunction(() => document.querySelector(".run-round-title").textContent.includes("results"));
 const finalPost = finalDesk.calls.find((c) => c.action === "round" && c.post === "yes");
 JSON.parse(finalPost?.byes || "[]").some((b) => b.id === "33333333" && b.kind === "half" && b.points === 0.5)
-  ? pass("TD can post a last-round half-point bye after seeing the 22C4 warning")
+  ? pass("TD can post a last-round half-point bye after seeing the deadline warning")
   : fail("The last-round half-point bye did not reach the posting service");
 await finalPage.close();
 
@@ -413,7 +413,7 @@ JSON.stringify(fayRound1.rounds) === JSON.stringify(["Round 1, unplayed (0)", "R
   && fayRound1.kinds.join() === "half,zero,unplayed" && fayRound1.why.includes("28L1")
   && asked.token === "t-66666666" && asked.byes === "2" && asked.zeroByes === ""
   && fayRound3.rounds[1] === "Round 2, half-point bye asked for" && fayRound3.kinds.join() === "play,half,zero" && fayRound3.why.includes("allows one per player")
-  && annRound3.kinds.join() === "play,half,zero" && annRound3.why.includes("22C4") && checkinStart === "half"
+  && annRound3.kinds.join() === "play,half,zero" && annRound3.why.includes("second-to-last round") && checkinStart === "half"
   && annAsked?.token === "t-11111111" && annAsked.byes === "" && annAsked.zeroByes === "2" && annCheckin === "zero"
   ? pass("TD desk's Give a bye offers half-point byes with warnings, in rounds played and to come, saves one to come with the entry, half-point or zero-point, and check-in starts the player on it")
   : fail(`TD desk Give a bye: ${JSON.stringify({ fayRound1, asked, fayRound3, annRound3, checkinStart, annAsked, annCheckin })}`);

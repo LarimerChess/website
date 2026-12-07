@@ -304,7 +304,7 @@ def register_choices(events, prices):
 
 
 def byes_html(events):
-    """Checkboxes named byes for the rounds a player will miss, each a half-point bye: a tournament's rounds, with
+    """Checkboxes named byes for the rounds a player will miss: a tournament's rounds, with
     the times its description gives, unless it is a quad or an arena or has no rounds; or each month of a club
     night's nights, which register.js shows only while that month is chosen."""
     e = events[0]
@@ -328,17 +328,18 @@ def byes_html(events):
         times = dict(ROUND_TIME.findall(e["description"]))
         boxes = "".join(box(n, f"Round {n}, {times[n]}" if n in times else f"Round {n}")
                         for n in map(str, range(1, int(e["rounds"]) + 1)))
-        return fieldset("", "Rounds you'll miss (half-point bye)", boxes,
-                        f"One per player, half a point. You can change it on the {entries} until the round is paired; "
-                        "a last-round bye is fixed once round 1 is posted. To miss other rounds, ask for zero-point byes there.")
+        return fieldset("", "Rounds you'll miss", boxes,
+                        f"The first round you select is a half-point bye. Any others are zero-point byes. "
+                        f"Change them on the {entries} until the round is paired. "
+                        "Request a last-round half-point bye before the second-to-last round starts.")
     months = defaultdict(str)
     for x in events:
         start = datetime.fromisoformat(x["start"]).astimezone(TZ)
         months[x["start"][:7]] += box(x["start"][:10], f"{start:%A}, {start:%B} {start.day}")
-    return "".join(fieldset(month, "Nights you'll miss (half-point bye)", boxes,
-                            f"One per player, half a point. Change it on the {entries} until the night is paired; "
-                            "a bye for the month's last night is fixed once its first night is posted. "
-                            "To miss other nights, ask for zero-point byes there.")
+    return "".join(fieldset(month, "Nights you'll miss", boxes,
+                            f"The first night you select is a half-point bye. Any others are zero-point byes. "
+                            f"Change them on the {entries} until the night is paired. "
+                            "Request a half-point bye for the last night before the second-to-last night starts.")
                    for month, boxes in months.items())
 
 

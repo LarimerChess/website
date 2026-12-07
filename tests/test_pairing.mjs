@@ -523,12 +523,12 @@ test("byeProblems: a round's byes by the rules, half-point (22C) and full-point 
   // Unrated players come after rated ones; a new player after one who has played rated games.
   const unrated = swiss([...five.slice(0, 4), p("N", null, { games: 0 }), p("U", null, { games: 6 })].slice(1), []);
   assert.match(note(unrated, 1, [g("B", "C"), g("D", "U")], [full("N")]), /^N is a new player; 28L2 gives .* to a rated player/);
-  // Half-point byes: up to one, with those asked for; in the last round only when asked for (22C4); and without a
+  // Half-point byes: up to one, with those asked for; in the last round when requested by the deadline; and without a
   // page announcing them, only the first half's rounds (22C1).
   const asked = swiss([...five.slice(0, 4), p("E", 1600, { byes: [3] })], [{ games: [g("A", "C", "1-0"), g("B", "D", "1-0")], byes: [full("E")] }]);
   assert.deepEqual(check(asked, 3, [], [half("E")]), []);
   assert.equal(check(asked, 2, [], [half("E")])[0], "E already has or asked for a half-point bye, in round 3, and the event allows one per player.");
-  assert.equal(check(asked, 4, [], [half("A")])[0], "A didn't ask for a last-round bye before round 1 (22C4).");
+  assert.equal(check(asked, 4, [], [half("A")])[0], "A didn't request a half-point bye before the second-to-last round started.");
   assert.match(check(asked, 3, [], [half("E")], { limit: 1, everyRound: false })[0], /\(22C1\), and round 3 isn't one\.$/);
   assert.deepEqual(check(asked, 2, [], [half("A")], { limit: 1, everyRound: false }), [], "round 2 of 4 is in the first half");
   // After round 1, E has had the full point (28L3 forbids a second); A and B lead.

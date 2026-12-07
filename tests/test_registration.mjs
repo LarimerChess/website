@@ -1493,12 +1493,11 @@ for (const store of STORES) {
 
     const board = rows("Rounds").find((r) => r.White === "11111111");
     assert.ok(board.Posted);
-    const late = gs.doPost({ parameter: { ...fields, id: "66666666", last: "Ash", byes: "2, 3", zeroByes: "1" } });
+    const late = gs.doPost({ parameter: { ...fields, id: "66666666", last: "Ash", byes: "3", zeroByes: "1" } });
     assert.equal(late.ok, true, JSON.stringify(late));
-    assert.match(mail.at(-1).body, /last-round half-point bye wasn't added/);
     assert.match(mail.at(-1).body, /Round 1 is already paired/);
     const entrant = rows("Players").find((r) => r["US Chess ID"] === "66666666");
-    eq([entrant["No."], entrant.Byes, entrant["Zero-point byes"]], ["3", "2", ""]);
+    eq([entrant["No."], entrant.Byes, entrant["Zero-point byes"]], ["3", "3", ""]);
 
     const desk = gs.doPost({ parameter: { action: "register", password: "sheet", ...fields, id: "77777777" } });
     assert.equal(desk.ok, true, JSON.stringify(desk));
@@ -2023,9 +2022,14 @@ for (const store of STORES) {
     pair(2, false);
     assert.equal(post({ byes: "" }).error, "Round 2 is already paired, so only the TD can change it.", "saved but not posted counts");
     assert.equal(ben({ byes: "1" }).error, "Round 1 is already paired, so only the TD can change it.");
-    assert.equal(ben({ byes: "4" }).error, "A last-round bye is asked for before round 1, so it can't be added now (22C4).");
+    assert.equal(ben({ byes: "4" }).message, "Ben Birch's byes: round 4.");
     assert.equal(ben({ byes: "3" }).message, "Ben Birch's byes: round 3.");
     assert.equal(ben({ byes: "" }).message, "Ben Birch's byes: none.");
+    pair(3, false);
+    assert.equal(ben({ byes: "4" }).ok, true, "a draft of round 3 doesn't start it");
+    assert.equal(ben({ byes: "" }).ok, true);
+    pair(3, true);
+    assert.match(ben({ byes: "4" }).error, /before the second-to-last round starts/);
     eq([entryByes(), playerByes()], [["2", "", "", ""], ["2", "", "", ""]]);
   });
 }
@@ -2038,20 +2042,23 @@ for (const store of STORES) {
     assert.equal(desk({ token: "t3", byes: "4, 3, 3" }).warning, "One half-point bye per player, as the event's page announces.");
     assert.equal(desk({ token: "t3", byes: "3" }).message, "Cal's byes: round 3.");
     assert.equal(desk({ token: "t3", byes: "1, 3" }).error, "Round 1 is already paired, so change it under Standings and byes, in Give a bye.");
-    assert.equal(desk({ token: "t2", byes: "4" }).warning, "The last-round bye was requested after round 1 was posted (22C4).");
-    assert.match(post({ byes: "" }).error, /\(22C4\); tell the TD/, "which the player can't drop online");
-    assert.equal(desk({ token: "t1", byes: "" }).message, "Ann Ash's byes: none.", "the TD can cancel it (22C5)");
     assert.equal(desk({ token: "gone", byes: "3" }).error, "No registration matches.");
-    // A half-point bye given at check-in counts toward the one a player may have, and the last round's needs asking for before round 1.
+    // A half-point bye given at check-in counts toward the player's limit.
     const round = (number, byes) => gs.saveRound({ event: "classic", date: "2026-11-07", number: String(number), post: "yes",
       games: "[]", byes: JSON.stringify(byes) });
     assert.equal(round(2, [{ id: "33333333", points: 0.5, kind: "half" }]).message,
       "Round 2 is posted. Warning: Cal already has or asked for a half-point bye, in round 3, and the event allows one per player.");
     assert.equal(round(2, [{ id: "44444444", points: 0.5, kind: "half" }]).ok, true);
     assert.equal(desk({ token: "t4", byes: "3" }).warning, "There's a half-point bye in round 2 already, and the event allows one per player.");
+    assert.equal(round(3, [{ id: "66666666", kind: "unplayed" }]).ok, true);
+    const deskOverride = desk({ token: "t2", byes: "4" });
+    assert.equal(deskOverride.ok, true);
+    assert.match(deskOverride.warning, /after the second-to-last round started/);
+    assert.match(post({ byes: "" }).error, /Only the TD can cancel/);
+    assert.equal(desk({ token: "t1", byes: "" }).message, "Ann Ash's byes: none.");
     const lastBye = round(4, [{ id: "66666666", points: 0.5, kind: "half" }]);
     assert.equal(lastBye.ok, true);
-    assert.match(lastBye.message, /Warning: Ann Ash didn't ask for a last-round bye before round 1 \(22C4\)/);
+    assert.match(lastBye.message, /Warning: Ann Ash didn't request a half-point bye before the second-to-last round started/);
     const saved = gs.tournament("classic/2026-11-07", true).rounds[3].byes;
     assert.ok(saved.some((b) => b.id === "66666666" && b.kind === "half" && b.points === 0.5));
     eq(playerByes(), ["", "4", "3", "3"]);
@@ -2066,6 +2073,30 @@ for (const store of STORES) {
 }
 
 for (const store of STORES) {
+  test(`the last club night keeps its half-point bye until the second-to-last night starts (${store})`, () => {
+    const event = "monday-club-night-at-peak", date = "2099-10", key = `${event}/${date}`;
+    const { gs, post, register, rows, mail } = byes({
+      Entries: [["Registered", "Event", "Date", "US Chess ID", "Name", "Email", "Status", "Token", "Byes"],
+        ["", event, date, "66666666", "Ann Ash", "ann@example.com", "registered", "t1", ""]],
+      Tournaments: [["Key", "Event", "Name", "Format", "Rounds", "Status", "Round dates"],
+        [key, event, "Monday Club Night", "swiss", "4", "running", JSON.stringify(NIGHTS)]],
+      Players: [["Key", "No.", "US Chess ID", "Name", "Rating", "Byes"], [key, "1", "66666666", "Ann Ash", "1900", ""]],
+    }, store);
+    const publish = (number) => gs.saveRound({ event, date, number, post: "yes", games: "[]",
+      byes: JSON.stringify([{ id: "66666666", kind: "unplayed" }]) });
+    const finalNight = NIGHTS.at(-1);
+    assert.equal(publish("2").ok, true);
+    assert.equal(post({ event, date, byes: finalNight }).ok, true);
+    assert.equal(post({ event, date, byes: "" }).ok, true);
+    assert.equal(publish("3").ok, true);
+    assert.match(post({ event, date, byes: finalNight }).error, /before the second-to-last round starts/);
+    const late = register({ event, date, id: "77777777", last: "Birch", email: "ben@example.com", byes: finalNight });
+    assert.equal(late.ok, true, JSON.stringify(late));
+    const entry = rows("Entries").find((r) => r["US Chess ID"] === "77777777");
+    eq([entry.Byes, entry["Zero-point byes"]], ["", finalNight]);
+    assert.match(mail.at(-1).body, /recorded as a zero-point bye/);
+  });
+
   test(`a month's byes are its nights, which its Round dates make rounds, leaving out a night added since Start (${store})`, () => {
     const key = "monday-club-night-at-peak/2099-10";
     const t = byes({
@@ -2092,7 +2123,6 @@ for (const store of STORES) {
     t.gs.saveRound({ event: "monday-club-night-at-peak", date: "2099-10", number: "2", post: "yes", games: "[]",
       byes: JSON.stringify([{ id: "66666666", points: 0.5, kind: "half" }]) });
     assert.equal(post("2099-10-26").error, "October 12 is already paired, so only the TD can change it.");
-    // 22C4: once round 1 is posted, the month's last night's bye is fixed.
     t.gs.saveRound({ event: "monday-club-night-at-peak", date: "2099-10", number: "1", post: "yes", games: "[]",
       byes: JSON.stringify([{ id: "66666666", points: 0, kind: "unplayed" }]) });
     assert.equal(t.desk({ token: "t1", byes: `2099-10-12, ${NIGHTS.at(-1)}` }).warning, "One half-point bye per player, as the event's page announces.");

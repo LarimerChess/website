@@ -298,6 +298,29 @@ if (!dateField) {
     dateField.addEventListener("change", showEntries);
     dateField.addEventListener("change", showByes);
   }
+  const byeGroups = Array.from(form.querySelectorAll("fieldset.run-sections"), (fieldset) => {
+    const choices = Array.from(fieldset.querySelectorAll("input[name=byes]"), (box) => {
+      const kind = document.createElement("span");
+      box.labels[0].append(kind);
+      return { box, kind };
+    });
+    const selected = new Set();
+    function update() {
+      for (const { box } of choices) {
+        if (box.checked) selected.add(box);
+        else selected.delete(box);
+      }
+      const first = selected.values().next().value;
+      for (const { box, kind } of choices) {
+        kind.textContent = box === first ? " (half-point bye)" : box.checked ? " (zero-point bye)" : "";
+      }
+      return Array.from(selected, (box) => box.value);
+    }
+    fieldset.addEventListener("change", update);
+    window.addEventListener("pageshow", update);
+    update();
+    return { fieldset, update };
+  });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = form.querySelector("button[type=submit]");
@@ -309,9 +332,10 @@ if (!dateField) {
       const body = new URLSearchParams(new FormData(form));
       body.set("id", idField.value);
       body.delete("uschess-id");
-      const byes = [...new Set(body.getAll("byes"))];
       body.delete("byes");
-      if (byes.length) body.set("byes", byes.join(", "));
+      const [halfBye, ...zeroByes] = byeGroups.find(({ fieldset }) => !fieldset.disabled)?.update() || [];
+      if (halfBye) body.set("byes", halfBye);
+      if (zeroByes.length) body.set("zeroByes", zeroByes.join(", "));
       const result = await postRegistration(body);
       status.textContent = result.message || result.error;
       // What's saved is what the player typed, once the script has accepted it: a registration,

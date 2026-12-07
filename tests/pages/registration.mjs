@@ -127,9 +127,15 @@ if (registerPath) {
   await registration.evaluate(() => localStorage.clear());
 }
 
-// Byes asked for when registering, each a half-point bye. A Swiss's Register form offers its rounds, with the times
-// its description gives, and sends those checked as one value; its entry list shows each player's byes. A club
-// night's offers a month's nights only while that month is chosen, and sends their dates.
+// A Swiss or a whole club month records the first selected absence as a half-point bye and the rest as zero-point
+// byes. A single night registration omits the month's absences.
+const byeOptions = (tab) => tab.$$eval("fieldset.run-sections:not([hidden]) [name=byes]", (boxes) =>
+  boxes.map(({ value, labels, checked, disabled }) => ({ value, label: labels[0].textContent, checked, disabled })));
+const showsByes = (options, half, ...zeros) => options.length > 0 && options.every(({ value, label, checked, disabled }) => {
+  const kind = value === half ? "half-point" : zeros.includes(value) ? "zero-point" : "";
+  return !disabled && checked === Boolean(kind)
+    && (kind ? label.endsWith(` (${kind} bye)`) : !label.endsWith("-point bye)"));
+});
 const fillPlayer = async (tab) => {
   for (const [field, value] of [["#register-id", "12345678"], ["#register-last", "Player"], ["#register-email", "test@example.com"]]) {
     await tab.$eval(field, (input) => { input.value = ""; });
@@ -152,14 +158,18 @@ if (swissDates) {
   const rounds = [...Array(Number(swiss.rounds))].map((_, i) => `Round ${i + 1}${times[i + 1] ? `, ${times[i + 1]}` : ""}`);
   const offered = await swissPage.$$eval("[name=byes] + label", (labels) => labels.map((l) => l.textContent));
   const listed = await swissPage.$$eval("#entries tr", (rows) => rows.map((r) => r.lastElementChild.textContent));
-  const picked = [...new Set(["1", swiss.rounds])];
+  const picked = swiss.rounds;
+  const otherRound = picked === "1" ? null : "1";
   await fillPlayer(swissPage);
-  for (const round of picked) await press(swissPage, `#register-bye-${round}`);
+  await press(swissPage, `#register-bye-${picked}`);
+  if (otherRound) await press(swissPage, `#register-bye-${otherRound}`);
+  const swissOptions = await byeOptions(swissPage);
   const swissPayment = await submitRegistration(swissPage);
   JSON.stringify(offered) === JSON.stringify(rounds) && JSON.stringify(listed) === JSON.stringify(["Byes", "Rounds 2 and 4", ""])
-    && sentSwiss.length === 1 && sentSwiss[0].byes === picked.join(", ") && swissPayment.pathname === "/pay/"
-    ? pass(`${swiss.page} offers the rounds to miss (${offered.join("; ")}), sends those checked, and lists each player's byes`)
-    : fail(`${swiss.page} byes: ${JSON.stringify({ offered, rounds, listed, sent: sentSwiss })}`);
+    && showsByes(swissOptions, picked, otherRound) && sentSwiss.length === 1 && sentSwiss[0].byes === picked
+    && (sentSwiss[0].zeroByes || null) === otherRound && swissPayment.pathname === "/pay/"
+    ? pass(`${swiss.page} records the first selected round as a half-point bye and additional rounds as zero-point byes`)
+    : fail(`${swiss.page} byes: ${JSON.stringify({ offered, rounds, listed, swissOptions, sent: sentSwiss })}`);
   await swissPage.evaluate(() => localStorage.clear());
   await swissPage.close();
 }
@@ -176,26 +186,31 @@ if (nightDates) {
     return { ok: true, name: "Test Player", message: "Test Player is registered." };
   });
   await nightPage.goto(`${base}${nightPath}?date=${month}`, { waitUntil: "networkidle0" });
-  const offeredNights = () => nightPage.$$eval("fieldset[data-month]", (sets) => sets.filter((s) => !s.hidden && !s.disabled)
-    .map((s) => [...s.querySelectorAll("[name=byes]")].map((b) => b.value)));
-  const checkNights = async () => {
-    for (const night of nights) await press(nightPage, `#register-bye-${night}`);
+  const forMonth = await byeOptions(nightPage);
+  const picked = nights.at(-1);
+  const extras = nights.slice(0, -1);
+  const pressNight = (night) => press(nightPage, `#register-bye-${night}`);
+  const selectNights = async () => {
+    for (const night of [picked, ...extras]) await pressNight(night);
     await fillPlayer(nightPage);
-    await nightPage.$eval(".register-status", (s) => { s.textContent = ""; });
   };
-  const forMonth = await offeredNights();
-  await checkNights();
+  await selectNights();
+  const selected = await byeOptions(nightPage);
+  await pressNight(picked);
+  const cleared = await byeOptions(nightPage);
   // Checked for the month, then a night chosen instead: the night is registered without them.
   await nightPage.select("#register-date", nights[0]);
-  const forNight = await offeredNights();
+  const forNight = await byeOptions(nightPage);
   await submitRegistration(nightPage);
   await nightPage.goto(`${base}${nightPath}?date=${month}`, { waitUntil: "networkidle0" });
-  await checkNights();
+  await selectNights();
   await submitRegistration(nightPage);
-  JSON.stringify(forMonth) === JSON.stringify([nights]) && JSON.stringify(forNight) === "[]" && sentNights.length === 2
-    && sentNights[0].date === nights[0] && !("byes" in sentNights[0]) && sentNights[1].date === month && sentNights[1].byes === nights.join(", ")
-    ? pass(`${nightPath} offers the nights to miss only for a whole month, and sends their dates (${sentNights[1].byes})`)
-    : fail(`${nightPath} byes: ${JSON.stringify({ forMonth, forNight, nights, sent: sentNights })}`);
+  JSON.stringify(forMonth.map((box) => box.value)) === JSON.stringify(nights)
+    && showsByes(forMonth) && showsByes(selected, picked, ...extras) && showsByes(cleared, ...extras) && forNight.length === 0
+    && sentNights.length === 2 && sentNights[0].date === nights[0] && !("byes" in sentNights[0] || "zeroByes" in sentNights[0])
+    && sentNights[1].date === month && sentNights[1].byes === picked && (sentNights[1].zeroByes || "") === extras.join(", ")
+    ? pass(`${nightPath} records each missed night, promotes the next selection when the first is cleared, and omits byes for a single night`)
+    : fail(`${nightPath} byes: ${JSON.stringify({ forMonth, selected, cleared, forNight, sent: sentNights })}`);
   await nightPage.evaluate(() => localStorage.clear());
   await nightPage.close();
 }

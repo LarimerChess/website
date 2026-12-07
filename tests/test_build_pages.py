@@ -180,8 +180,9 @@ class Byes(unittest.TestCase):
         self.assertEqual(re.findall(r'<input id="register-bye-(\d)" name="byes" type="checkbox" value="\1">\s*<label for="register-bye-\1">([^<]+)<', page),
                          [("1", "Round 1, 10:00 AM"), ("2", "Round 2, 12:15 PM"), ("3", "Round 3")])
         self.assertIn('<fieldset class="run-sections" aria-describedby="register-byes-hint">\n'
-                      "          <legend>Rounds you'll miss (half-point bye)</legend>", page)
-        self.assertIn('<p id="register-byes-hint" class="register-hint">One per player, half a point.', page)
+                      "          <legend>Rounds you'll miss</legend>", page)
+        self.assertIn('<p id="register-byes-hint" class="register-hint">The first round you select is a half-point bye. Any others are zero-point byes.', page)
+        self.assertIn("Request a last-round half-point bye before the second-to-last round starts.", page)
         self.assertLess(page.index('id="register-phone-hint"'), page.index("<fieldset class=\"run-sections\""))
         self.assertLess(page.index("<fieldset class=\"run-sections\""), page.index('<div class="register-remember" hidden>'))
 
@@ -203,8 +204,9 @@ class Byes(unittest.TestCase):
         self.assertEqual([(month, re.findall(r'value="([\d-]+)">\s*<label for="register-bye-\1">([^<]+)<', body)) for month, body in months],
                          [("2026-10", [("2026-10-19", "Monday, October 19"), ("2026-10-26", "Monday, October 26")]),
                           ("2026-11", [("2026-11-02", "Monday, November 2")])])
-        self.assertIn("<legend>Nights you'll miss (half-point bye)</legend>", months[0][1])
-        self.assertIn('<p id="register-byes-2026-10-hint" class="register-hint">One per player, half a point.', months[0][1])
+        self.assertIn("<legend>Nights you'll miss</legend>", months[0][1])
+        self.assertIn('<p id="register-byes-2026-10-hint" class="register-hint">The first night you select is a half-point bye. Any others are zero-point byes.', months[0][1])
+        self.assertIn("Request a half-point bye for the last night before the second-to-last night starts.", months[0][1])
 
 
 class Unrated(unittest.TestCase):

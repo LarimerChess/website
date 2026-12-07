@@ -377,7 +377,7 @@ function renderCheckin(t, parts, next) {
       const lastRound = s.last ? s.last - s.first + 1 : t.plannedRounds;
       if (asked && own === lastRound) {
         select.addEventListener("change", () => {
-          if (select.value === "play") runStatus.textContent = `${p.name} asked for this last-round bye before round 1. Playing after all, a win`
+          if (select.value === "play") runStatus.textContent = `${p.name} requested this last-round half-point bye. Playing after all, a win`
             + " counts as a draw for prizes (22C5); the standings here show the result as played.";
         });
       }
@@ -1206,8 +1206,8 @@ giveBye.addEventListener("submit", async (event) => {
       Object.assign(p, { byes: rounds(p.byes, "half"), zeroByes: rounds(p.zeroByes, "zero") });
       const lastRound = slot.s.last ?? current.plannedRounds;
       runStatus.textContent = `${where}: ${{ half: "half-point bye asked for", zero: "zero-point bye asked for" }[kind.value] || "plays"}.${result.warning ? " Warning: " + result.warning : ""}`
-        + (kind.value === "play" && slot.kind === "half" && slot.n === lastRound && current.rounds[0]?.posted
-          ? " They asked for this last-round bye before round 1, so a win counts as a draw for prizes (22C5)." : "");
+        + (kind.value === "play" && slot.kind === "half" && slot.n === lastRound && current.rounds[lastRound - 2]?.posted
+          ? " They requested this last-round half-point bye, so a win counts as a draw for prizes (22C5)." : "");
       pending.add("entries");
       applyChanges();
       if (!runCheckin.hidden && !runBusy()) renderCheckin(current, Pairing.sections(forEngine(current)), workNumber);

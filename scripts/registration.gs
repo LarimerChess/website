@@ -68,8 +68,8 @@
  * page, and the TD can set them on the desk. The Byes column holds a tournament date's rounds, "2, 4", or a
  * month's nights, "2026-10-19, 2026-10-26"; the running tournament's Players row holds them as rounds. Quads
  * and arenas take none, and a round already paired changes only under the desk's Byes and unplayed rounds.
- * A player has one, as each event's page announces, online or from the TD; once round 1 is posted, a bye in its
- * last round can't be asked for, and only the TD can drop one (22C4, 22C5). All the rules the script holds
+ * A player has one, as each event's page announces. Players can change a last-round half-point bye until the
+ * second-to-last round is posted. The TD can make exceptions. All the rules the script holds
  * byes to are in the comment above HALF_BYE_LIMIT. A player who won't come, or would rather not have the half
  * point, can instead ask for zero-point byes, in the Zero-point byes columns: any round not yet paired, as many
  * as they like.
@@ -207,7 +207,7 @@ const BYE_KINDS = { bye: 1, half: 0.5, zero: 0, unplayed: 0 };
 // Advance byes by the rule book. The TD can excuse any missed posted round in saveByeKind.
 // Half-point byes (22C): in a Swiss only, one per player as
 // each event's page announces, in the rounds that offer them (offersHalfBye), and in the last round only
-// when asked for before round 1 is posted (22C4), as the page also announces. Full-point byes (28L): one
+// when asked for before the second-to-last round starts, as the page announces. Full-point byes (28L): one
 // in a section's round, never a second for a player (28L3), and none in a round robin or an extra games section
 // (28M4). Which player gets the full point by the scores (28L2, 28L4) is the TD's choice (29E7), which the desk
 // notes from pairing.js before saving.
@@ -906,9 +906,9 @@ function checkByes(asked, old, key, event, run, online, id, registrationWarnings
   const month = event.kind === "month";
   const dates = roundDates(info);
   const rounds = Number(info && info.Rounds) || Number(event.rounds) || 0;
+  const nights = month ? [...new Set([...monthNights(key), ...dates])].sort() : [];
   let list;
   if (month) {
-    const nights = [...monthNights(key), ...dates];
     if (asked.some((d) => !nights.includes(d))) return { error: "Not a night of this month." };
     list = [...new Set(asked)].sort();
   } else {
@@ -918,14 +918,14 @@ function checkByes(asked, old, key, event, run, online, id, registrationWarnings
   }
   const locked = pairedChange(list, old, run, online, registrationWarnings);
   if (locked) return { error: locked };
-  // 22C4: the last round's bye, a month's last night's, is asked for before round 1 and is then irrevocable;
-  // only the TD can cancel one, and then a win counts as a draw for prizes (22C5).
-  const last = month ? [...monthNights(key), ...dates].sort().at(-1) : String(rounds);
-  const started = lines.some((r) => Number(r.Round) === 1 && r.Posted);
-  const newLastBye = started && list.includes(last) && !old.includes(last);
-  if (newLastBye && registrationWarnings) {
+  const last = month ? nights.at(-1) : String(rounds);
+  const penultimate = month && dates.length ? byeRound(nights.at(-2), dates) : (rounds || nights.length) - 1;
+  const deadlinePassed = penultimate > 0 && lines.some((r) => Number(r.Round) >= penultimate && r.Posted);
+  const newLastBye = deadlinePassed && list.includes(last) && !old.includes(last);
+  const lastByeAsZero = newLastBye && Boolean(registrationWarnings);
+  if (lastByeAsZero) {
     list.splice(list.indexOf(last), 1);
-    registrationWarnings.push("Your requested last-round half-point bye wasn't added. It must be requested before round 1 (22C4).");
+    registrationWarnings.push("The last round was recorded as a zero-point bye. Its half-point bye deadline is the start of the second-to-last round.");
   }
   // A tournament date's rounds are its own; a month's are only known once it starts.
   const unoffered = !month && list.find((x) => !old.includes(x) && !offersHalfBye(event, Number(x), rounds));
@@ -937,14 +937,14 @@ function checkByes(asked, old, key, event, run, online, id, registrationWarnings
     return policy(given.length ? `There's a half-point bye in ${roundName(info, Number(given[0].Round))} already, and the event allows one per player.`
       : "One half-point bye per player, as the event's page announces.");
   }
-  if (newLastBye && !registrationWarnings) {
-    return policy(online ? `A ${month ? "bye for the month's last night" : "last-round bye"} is asked for before round 1, so it can't be added now (22C4).`
-      : "The last-round bye was requested after round 1 was posted (22C4).");
+  if (newLastBye && !lastByeAsZero) {
+    return policy(online ? "A last-round half-point bye must be requested before the second-to-last round starts. You can still request a zero-point bye."
+      : "The last-round half-point bye was requested after the second-to-last round started.");
   }
-  if (started && online && old.includes(last) && !list.includes(last)) {
-    return { error: `A ${month ? "bye for the month's last night" : "last-round bye"} asked for before round 1 can't be dropped after it (22C4); tell the TD.` };
+  if (deadlinePassed && online && old.includes(last) && !list.includes(last)) {
+    return { error: "Only the TD can cancel a last-round half-point bye after the second-to-last round starts." };
   }
-  return { list };
+  return lastByeAsZero ? { list, zero: last } : { list };
 }
 
 /** Null when the TD password is right; otherwise why not. Repeated failures lock the desk for 15 minutes. */
@@ -1994,7 +1994,7 @@ function halfByeProblem(key, info, player, n, rows, asked) {
   if (others.length >= HALF_BYE_LIMIT) {
     return `${player.Name} already has or asked for a half-point bye, in ${roundName(info, others[0])}, and the event allows one per player.`;
   }
-  if (n === last && n > 1 && !asked.includes(n)) return `${player.Name} didn't ask for a last-round bye before round 1 (22C4).`;
+  if (n === last && n > 1 && !asked.includes(n)) return `${player.Name} didn't request a half-point bye before the second-to-last round started.`;
   return "";
 }
 
@@ -3091,6 +3091,7 @@ function register(p, td, signedIn) {
     if (checked.error) return checked;
     if (checked.warning) byeWarnings.push(checked.warning);
     byes = checked.list;
+    if (checked.zero) zeroAsked.push(checked.zero);
     const zero = run ? checkZeroByes(zeroAsked, [], byes, key, event, run, !td, registrationWarnings) : { list: [] };
     if (zero.error) return zero;
     zeros = zero.list;
@@ -3129,7 +3130,8 @@ function register(p, td, signedIn) {
   const lapsed = member.expirationDate && member.expirationDate < event.first
     ? `The US Chess membership expires ${member.expirationDate}, before this event. Renew it before you play.`
     : "";
-  const asking = !byes.length ? "" : event.kind === "month" ? `Nights you'll miss: ${andList(byes.map(nightLabel))}.`
+  const asking = zeros.length ? `Byes asked for: ${byesText(byes, zeros)}.`
+    : !byes.length ? "" : event.kind === "month" ? `Nights you'll miss: ${andList(byes.map(nightLabel))}.`
     : `Byes asked for: ${byesText(byes)}.`;
   // Only a device that registered online keeps the player for the Entries page.
   const change = td ? "To change them, email president@larimerchess.org."
