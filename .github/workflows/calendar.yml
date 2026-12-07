@@ -12,6 +12,7 @@ on:
       - scripts/sync_tournament_conflicts.py
       - scripts/update_calendar.py
       - scripts/publish_facebook_feed.py
+      - scripts/notify_calendar_cancellations.py
       - .github/workflows/calendar.yml
   schedule:
     - cron: "17 * * * *"
@@ -43,6 +44,8 @@ jobs:
         env:
           LCCC_GOOGLE_TOKEN: ${{ secrets.LCCC_GOOGLE_CALENDAR_TOKEN }}
       - name: Sync outside tournaments and reconcile weekend and holiday conflicts
+        id: outside-tournaments
+        continue-on-error: true
         run: python scripts/sync_tournaments.py
         env:
           LCCC_GOOGLE_TOKEN: ${{ secrets.LCCC_GOOGLE_CALENDAR_TOKEN }}
@@ -59,6 +62,13 @@ jobs:
         run: python scripts/publish_facebook_feed.py
         env:
           LCCC_GOOGLE_TOKEN: ${{ secrets.LCCC_GOOGLE_CALENDAR_READ_TOKEN }}
+      - name: Email registered players about canceled dates
+        run: python scripts/notify_calendar_cancellations.py --send
+        env:
+          LCCC_GOOGLE_TOKEN: ${{ secrets.LCCC_GOOGLE_CALENDAR_READ_TOKEN }}
+          LCCC_GOOGLE_FIREBASE_TOKEN: ${{ secrets.LCCC_GOOGLE_FIREBASE_TOKEN }}
+          LCCC_GOOGLE_SHEETS_TOKEN: ${{ secrets.LCCC_GOOGLE_SHEETS_TOKEN }}
+          LCCC_GMAIL_TOKEN: ${{ secrets.LCCC_GOOGLE_GMAIL_SEND_TOKEN }}
       - name: Commit if changed
         run: |
           git add -A events.json events index.html prices.json sitemap.xml
@@ -75,8 +85,9 @@ jobs:
         run: python scripts/sync_event_descriptions.py --check-tournaments
         env:
           LCCC_GOOGLE_FIREBASE_TOKEN: ${{ secrets.LCCC_GOOGLE_FIREBASE_TOKEN }}
-      - name: Report a Facebook feed failure after publishing the website
-        if: always() && steps.facebook-feed.outcome == 'failure'
+      - name: Report a Facebook feed or outside tournament failure
+        if: always() && (steps.facebook-feed.outcome == 'failure' || steps.outside-tournaments.outcome == 'failure')
         run: |
-          echo 'Facebook feed publishing failed. The previous feed is unchanged; the extension will stop when it becomes stale.'
+          echo 'Outside tournament sync: ${{ steps.outside-tournaments.outcome }}'
+          echo 'Facebook feed: ${{ steps.facebook-feed.outcome }}'
           exit 1
