@@ -17,6 +17,11 @@ on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
+    inputs:
+      send_cancellation_email:
+        description: Send cancellation notices after approval
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -63,6 +68,7 @@ jobs:
         env:
           LCCC_GOOGLE_TOKEN: ${{ secrets.LCCC_GOOGLE_CALENDAR_READ_TOKEN }}
       - name: Email registered players about canceled dates
+        if: github.event_name == 'workflow_dispatch' && inputs.send_cancellation_email
         run: python scripts/notify_calendar_cancellations.py --send
         env:
           LCCC_GOOGLE_TOKEN: ${{ secrets.LCCC_GOOGLE_CALENDAR_READ_TOKEN }}
