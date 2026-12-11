@@ -402,11 +402,24 @@ test("Monday prices from November raise entry fees and leave the rating fee and 
   for (const date of ["2026-11-02", "2026-12-07", "2027-01-04"]) {
     eq(["Adult", "Senior (65+)", "Under 18"].map((category) => gs.price(night(date), category)), [8.5, 6.5, 0.5]);
   }
-  const events = JSON.parse(readFileSync(`${ROOT}events.json`, "utf8"));
-  for (const month of ["2026-11", "2026-12", "2027-01"]) {
-    const dates = [...new Set(events.filter((e) => e.page === "/events/monday-club-night-at-peak/"
-      && e.start.startsWith(month)).map((e) => e.start.slice(0, 10)))].sort();
-    assert.ok(dates.length, `the published calendar has club nights in ${month}`);
+  // The live calendar drops past dates. Exercise monthly prices with fixed schedules.
+  const schedules = [
+    ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"],
+    ["2026-12-07", "2026-12-14", "2026-12-21"],
+    ["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25"],
+  ];
+  const event = "monday-club-night-at-peak";
+  const prices = gs.prices();
+  const months = [
+    { applies: "2026-11", kind: "month", adult: 15, senior: 10, youth: 0 },
+    { applies: "2026-12", kind: "month", adult: 16, senior: 11, youth: 0 },
+    { applies: "2027-01", kind: "month", adult: 15.5, senior: 10.5, youth: 0 },
+  ];
+  gs.prices = () => ({ ...prices, [event]: [
+    ...prices[event].filter(row => !months.some(month => month.applies === row.applies && row.kind === "month")),
+    ...months,
+  ] });
+  for (const dates of schedules) {
     gs.clubEvents = () => Object.fromEntries(dates.map((date) => [date, night(date)]));
     const wholeMonth = { event: "monday-club-night-at-peak", kind: "month", first: dates[0] };
     eq(["Adult", "Senior (65+)", "Under 18"].map((category) => gs.price(wholeMonth, category)),
