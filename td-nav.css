@@ -1,0 +1,19 @@
+.td-nav .wrap {
+  justify-content: flex-start;
+  gap: 4px 16px;
+  padding-block: 3px;
+}
+
+.td-nav ul {
+  gap: 0 12px;
+  font-size: 14px;
+}
+
+.td-nav li a {
+  display: block;
+  padding-block: 3px;
+}
+
+.td-nav ul a[aria-current] {
+  text-underline-offset: 3px;
+}

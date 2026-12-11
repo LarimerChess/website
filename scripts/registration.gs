@@ -118,7 +118,7 @@ const ARENA_RESULTS = ["1-0", "0-1", "1/2-1/2", "1F-0F", "0F-1F", "0F-0F"];
 // Tabs and headings the script adds to the tournament spreadsheet when they're missing.
 const TOURNAMENT_HEADERS = {
   Tournaments: ["Key", "Event", "Name", "Format", "Rounds", "Status", "Started", "Coin", "Finished", "Cutoff", "Sections", "TD",
-    "Round dates", "Time control"],
+    "Round dates", "Time control", "Location"],
   Players: ["Key", "No.", "US Chess ID", "Name", "Rating", "Out from round", "Section", "Floor", "Prior games", "Prior sweep", "State",
     "Byes", "Zero-point byes"],
   Rounds: ["Key", "Round", "Board", "White", "Black", "Result", "Bye points", "Posted", "Section", "Bye kind", "White report",
@@ -1063,7 +1063,7 @@ function clubEvents() {
     out[key] = {
       event: key.split("/")[0], name: e.title.replace(/^Larimer County Chess Club\s*/, ""), page: e.page, kind,
       label, closes: e.start, first: out[key] ? out[key].first : e.start.slice(0, 10), last: e.start.slice(0, 10),
-      closed: e.tags.includes("invitational"), format: e.pairing || "", rounds: e.rounds || "",
+      closed: e.tags.includes("invitational"), format: e.pairing || "", rounds: e.rounds || "", location: e.location || "",
     };
   };
   for (const e of events.sort((a, b) => a.start.localeCompare(b.start))) {
@@ -1091,6 +1091,7 @@ function clubEvents() {
       const extra = { closed: true, fee: r[col.Fee] === "" || r[col.Fee] === undefined ? null : Number(r[col.Fee]) };
       if (r[col.Format]) extra.format = r[col.Format];
       if (r[col.Rounds]) extra.rounds = r[col.Rounds];
+      if (r[col.Location] && !out[key]?.location) extra.location = r[col.Location];
       // An event on the calendar too keeps its page and dates; the tab adds the format and fee.
       out[key] = out[key] ? { ...out[key], ...extra } : {
         event: name, name: r[col.Name] || name, page: "", kind: "entry", format: "", rounds: "", ...extra,
@@ -1230,6 +1231,8 @@ function createEvent(p) {
   if (!format) return { error: "Choose quad, Swiss, or arena." };
   const fee = String(p.fee || "").trim().replace(/^\$/, "");
   if (fee && !DOLLARS.test(fee)) return { error: "Enter the fee in dollars, such as 15, or leave it blank." };
+  const location = String(p.location || "").trim();
+  if (location.length > 200) return { error: "Keep the venue to 200 characters." };
   const now = new Date();
   const start = Utilities.formatDate(now, TZ, "yyyy-MM-dd'T'HH:mm:ssXXX");
   const key = `${slug}/${start.slice(0, 10)}`;
@@ -1238,8 +1241,8 @@ function createEvent(p) {
   try {
     CacheService.getScriptCache().remove("clubEvents");
     if (clubEvents()[key]) return { error: "That name is taken today; choose another." };
-    const { sheet, col } = readTab_("Closed events", ["Event", "Name", "Start", "Format", "Rounds", "Fee"]);
-    appendText(sheet, col, { Event: slug, Name: name, Start: start, Format: format, Fee: fee });
+    const { sheet, col } = readTab_("Closed events", ["Event", "Name", "Start", "Format", "Rounds", "Fee", "Location"]);
+    appendText(sheet, col, { Event: slug, Name: name, Start: start, Format: format, Fee: fee, Location: location });
     CacheService.getScriptCache().remove("clubEvents");
   } finally {
     lock.releaseLock();
@@ -1471,7 +1474,7 @@ function doPost(e) {
     if (p.action === "tdPlayerPayments" && !p.idToken && !p.password) return json({ login: true });
     let td = null;
     if (p.idToken) {
-      const finance = ["financePost","financeHistory","financeAccess"].includes(p.action);
+      const finance = ["financePost","financeHistory","financeAccess","peakAccounting"].includes(p.action);
       const signedIn = signedInTd(p.idToken, finance ? ["td","finance"] : DESK_ROLES);
       if (signedIn.error) return json(signedIn);
       td = signedIn.td;
@@ -1486,6 +1489,7 @@ function doPost(e) {
       case "financeAccess": return json({ok:true});
       case "financeHistory": return json(financeHistory());
       case "financePost": return json(financePost(p));
+      case "peakAccounting": return json(peakAccounting());
       case "login": return json(td ? { ok: true, changes: changes(), maintenance, td } : { ok: true, changes: changes(), maintenance });
       case "whoami": return json({ td });
       case "changes": return json({ changes: changes(), maintenance });
@@ -1713,6 +1717,37 @@ function financeDeskEntry(row) {
     if (gross !== gift) lines.push({fund:"tournaments",gross:gross-gift});
   }
   return {date:row.Recorded.slice(0,10),purpose,lines};
+}
+
+function peakAccounting() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Peak summary");
+  const [stamp = [], headings = [], ...rows] = sheet?.getDataRange().getValues() || [];
+  const fields = {
+    outstanding: "Balance due Peak",
+    remittable: "Available to remit",
+    awaiting: "Peak debt awaiting player payment",
+    other: "Other or unverified Peak debt",
+    paid: "Paid to Peak",
+  };
+  const index = name => headings.indexOf(name);
+  if (stamp[0] !== "Updated" || !Number.isFinite(Date.parse(stamp[1])) ||
+      ["Period", "Status", ...Object.values(fields)].some(name => index(name) === -1)) {
+    return { error: "The Peak report is unavailable. Contact the Treasurer." };
+  }
+  const months = [];
+  for (const row of rows) {
+    const period = row[index("Period")];
+    if (period === "") continue;
+    const status = row[index("Status")];
+    const amounts = Object.entries(fields).map(([key, name]) => [key, row[index(name)]]);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period) || !["Calculated", "Review required"].includes(status) ||
+        amounts.some(([, value]) => typeof value !== "number" || !Number.isSafeInteger(cents(value)))) {
+      return { error: "The Peak report contains an incomplete month. Contact the Treasurer." };
+    }
+    months.push({ period, review: status === "Review required",
+      ...Object.fromEntries(amounts.map(([key, value]) => [key, cents(value)])) });
+  }
+  return { ok: true, updated: stamp[1], months };
 }
 
 function financeHistory() {
@@ -4081,6 +4116,7 @@ function startTournament(p, signedIn) {
       // A round robin's numbers are drawn by lot once its players are added.
       Sections: defined.sections.length ? JSON.stringify(defined.sections.map((d) => (ROUND_ROBINS.includes(d.format) ? { ...d, order: [] } : d))) : "", TD: [p.td, signedIn && signedIn.usChessId].find((id) => /^\d{8}$/.test(id || "")) || "",
       "Round dates": event.kind === "month" ? JSON.stringify(monthNights(key)) : "",
+      Location: event.kind === "entry" ? event.location || "" : "",
       "Time control": String(p.timeControl || "").trim().slice(0, 40) }]);
   } finally {
     lock.releaseLock();

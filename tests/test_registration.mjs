@@ -1015,7 +1015,7 @@ for (const store of STORES) {
     if (store === "sheet") {
       eq(heading(sheets.Players), ["Key", "No.", "US Chess ID", "Name", "Rating", "Out from round", "Section", "Floor", "Prior games", "Prior sweep",
         "State", "Byes", "Zero-point byes"]);
-      eq(heading(sheets.Tournaments).slice(-5), ["Cutoff", "Sections", "TD", "Round dates", "Time control"]);
+      eq(heading(sheets.Tournaments).slice(-6), ["Cutoff", "Sections", "TD", "Round dates", "Time control", "Location"]);
     }
     // Its rows are where they were; only headings were added.
     assert.equal(rows("Players")[4]["No."], "5");
@@ -2217,11 +2217,12 @@ test("the desk's New tournament adds a Closed events row by heading, which the d
   const fetch = gs.UrlFetchApp.fetch;
   gs.UrlFetchApp = { ...gs.UrlFetchApp, fetch: (url, o) => (url.endsWith("/events.json")
     ? { getResponseCode: () => 200, getContentText: () => "[]" } : fetch(url, o)) };
-  const made = gs.createEvent({ name: "Friday Blitz: Café Quad!", format: "quad", fee: "$10" });
+  const made = gs.createEvent({ name: "Friday Blitz: Café Quad!", format: "quad", fee: "$10", location: "Alleycat Coffee House" });
   eq([made.ok, made.key], [true, "friday-blitz-cafe-quad/2026-10-16"]);
-  eq(heading(sheets["Closed events"]), ["Fee", "Event", "Start", "Name", "Format", "Rounds"]);
+  eq(heading(sheets["Closed events"]), ["Fee", "Event", "Start", "Name", "Format", "Rounds", "Location"]);
   eq(rowsOf(sheets["Closed events"]), [{ Fee: "10", Event: "friday-blitz-cafe-quad", Start: "2026-10-16T18:05:00-06:00",
-    Name: "Friday Blitz: Café Quad!", Format: "quad", Rounds: "" }]);
+    Name: "Friday Blitz: Café Quad!", Format: "quad", Rounds: "", Location: "Alleycat Coffee House" }]);
+  assert.equal(gs.clubEvents()[made.key].location, "Alleycat Coffee House");
   const listed = gs.choices().find((c) => c.key === made.key);
   eq([listed.name, listed.format, listed.closed], ["Friday Blitz: Café Quad!", "quad", true]);
   eq(gs.createEvent({ name: "friday blitz cafe quad", format: "swiss" }), { error: "That name is taken today; choose another." });
@@ -2319,17 +2320,47 @@ test("historical desk choices use the event's name and exclude withdrawn or move
 test("New tournament makes the Closed events tab when it's missing", () => {
   const { gs, sheets } = load({});
   gs.clubEvents = () => ({});
-  const made = gs.createEvent({ name: "Snow Day Swiss", format: "swiss", fee: "" });
+  const made = gs.createEvent({ name: "Snow Day Swiss", format: "swiss", fee: "", location: "Peak Community Church" });
   assert.equal(made.ok, true);
-  eq(heading(sheets["Closed events"]), ["Event", "Name", "Start", "Format", "Rounds", "Fee"]);
-  eq(rowsOf(sheets["Closed events"]).map((r) => [r.Event, r.Format, r.Fee]), [["snow-day-swiss", "swiss", ""]]);
+  eq(heading(sheets["Closed events"]), ["Event", "Name", "Start", "Format", "Rounds", "Fee", "Location"]);
+  eq(rowsOf(sheets["Closed events"]).map((r) => [r.Event, r.Format, r.Fee, r.Location]),
+    [["snow-day-swiss", "swiss", "", "Peak Community Church"]]);
+});
+
+test("Peak accounting requires authorization and exposes only monthly amounts", () => {
+  const { gs } = load({});
+  const updated = "2026-12-11T14:23:00-07:00";
+  let reads = 0;
+  gs.SpreadsheetApp.getActiveSpreadsheet = () => ({
+    getSheetByName: name => {
+      assert.equal(name, "Peak summary");
+      reads++;
+      return { getDataRange: () => ({ getValues: () => [
+        ["Updated", updated],
+        ["Period", "Status", "Balance due Peak", "Available to remit", "Peak debt awaiting player payment",
+          "Other or unverified Peak debt", "Paid to Peak", "Private note"],
+        ["2026-11", "Review required", 256, 219, 36.5, 0.5, 10, "Private text"],
+      ] }) };
+    },
+  });
+  assert.equal(gs.doPost({ parameter: { action: "peakAccounting" } }).login, true);
+  assert.equal(reads, 0);
+  gs.signedInTd = (token, roles) => token === "finance" && roles.includes(token) ? { td: {} } : { error: "Not authorized" };
+  assert.equal(gs.doPost({ parameter: { action: "peakAccounting", idToken: "visitor" } }).error, "Not authorized");
+  assert.equal(reads, 0);
+  eq(gs.doPost({ parameter: { action: "peakAccounting", idToken: "finance" } }), {
+    ok: true, updated, months: [{ period: "2026-11", review: true, outstanding: 25600, remittable: 21900,
+      awaiting: 3650, other: 50, paid: 1000 }],
+  });
+  assert.equal(reads, 1);
 });
 
 for (const store of STORES) {
   test(`any section's format changes until its first round is posted, a round robin drawing its numbers by lot and its rounds from its players (${store})`, () => {
     const { gs, rows } = load({ Tournaments: [], Players: [], Rounds: [] }, {}, store);
     const key = "classic/2026-11-07";
-    gs.clubEvents = () => ({ [key]: { event: "classic", name: "Classic", label: "Saturday, November 7, 2026", kind: "entry" } });
+    const location = "Peak Community Church, 500 Mathews St";
+    gs.clubEvents = () => ({ [key]: { event: "classic", name: "Classic", label: "Saturday, November 7, 2026", kind: "entry", location } });
     let registered = [["11111111", "Ann", "1900"], ["22222222", "Ben", "1800"], ["33333333", "Cal", "1700"], ["44444444", "Dee", "1600"],
       ["55555555", "Eve", "1500"], ["66666666", "Fay", "1300"], ["77777777", "Gus", "1200"]].map(([id, name, rating]) => ({ id, name, rating, out: "" }));
     gs.entries = () => registered;
@@ -2337,6 +2368,7 @@ for (const store of STORES) {
     const open = ["11111111", "22222222", "33333333", "44444444", "55555555"];
     assert.equal(gs.startTournament({ ...p, format: "swiss", rounds: "4", coin: "white",
       sections: '[{"name":"Open","format":"rr"},{"name":"Under 1400","under":1400}]' }).ok, true);
+    assert.equal(rows("Tournaments")[0].Location, location);
     const defs = () => JSON.parse(rows("Tournaments")[0].Sections);
     eq([...defs()[0].order].sort(), open, "the Open's players, in an order drawn by lot");
     eq(defs().map((d) => [d.name, d.format ?? "swiss", d.last]), [["Open", "rr", 5], ["Under 1400", "swiss", 4]]);

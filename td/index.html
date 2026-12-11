@@ -713,12 +713,16 @@ section.td-table td { white-space: nowrap; }
   .pay-entries th, .pay-entries td { padding: 8px 4px; }
 }
 </style>
+  <link rel="stylesheet" href="/td-nav.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
-  <nav class="site-nav" aria-label="Main">
+  <nav class="site-nav td-nav" aria-label="Tournament director">
     <div class="wrap wrap-full">
-      <a class="brand" href="/"><img src="/favicon.svg" alt="" width="20" height="20">Larimer County Chess Club</a>
+      <ul>
+        <li><a href="/td/" aria-current="page">TD desk</a></li>
+        <li><a href="/td/accounting/">Accounting</a></li>
+      </ul>
       <div class="td-nav-event" hidden>
         <label for="td-event">Event</label>
         <select id="td-event" required></select>
@@ -728,15 +732,6 @@ section.td-table td { white-space: nowrap; }
         <span class="td-who" hidden></span>
         <button class="button button-secondary td-sign-out" type="button">Sign out</button>
       </div>
-      <ul>
-        <li><a href="/events/">Events</a></li>
-        <li><a href="/entries/">Entries</a></li>
-        <li><a href="/pairings/">Pairings</a></li>
-        <li><a href="/standings/">Standings</a></li>
-        <li><a href="/results/">Results</a></li>
-        <li><a href="/scholastic/">Scholastic</a></li>
-        <li><a href="/#join">Join</a></li>
-      </ul>
     </div>
   </nav>
   <main id="main" class="wrap wrap-full">
@@ -1032,7 +1027,7 @@ section.td-table td { white-space: nowrap; }
         </div>
       </section>
 
-      <section class="td-panel">
+      <section class="td-panel" id="money">
         <h2>Money</h2>
         <p>What the Payments tab records for this choice, a month with its nights. Paying by card adds the card fee; marking a player unpaid adds a correction instead of erasing the payment.</p>
         <ul class="td-ledger"></ul>
@@ -1126,6 +1121,8 @@ section.td-table td { white-space: nowrap; }
         <p>For a tournament that isn't on the calendar, starting now. Only the desk takes its entries.</p>
         <label for="td-create-name">Name</label>
         <input id="td-create-name" name="name" type="text" required maxlength="100" autocomplete="off">
+        <label for="td-create-location">Venue</label>
+        <input id="td-create-location" name="location" type="text" maxlength="200" autocomplete="off">
         <label for="td-create-format">Format</label>
         <select id="td-create-format" name="format">
           <option value="quad">Quads</option>
@@ -1167,7 +1164,7 @@ section.td-table td { white-space: nowrap; }
   <script src="../td.js?v=8827a1973b" defer></script>
   <script src="../td-contacts.js?v=767ef2a766" defer></script>
   <script src="../pairing.js?v=8c5d7cc88e" defer></script>
-  <script src="../ratingreport.js?v=40a64c2901" defer></script>
+  <script src="../ratingreport.js?v=0736759bc2" defer></script>
   <script src="../td-run.js?v=09899d7183" defer></script>
   <script src="../arena.js?v=86644ed875" defer></script>
   <script src="../td-arena.js?v=6e3207941e" defer></script>
