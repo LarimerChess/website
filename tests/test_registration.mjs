@@ -2368,6 +2368,37 @@ test("Peak accounting requires authorization and exposes only monthly amounts", 
   assert.equal(reads, 1);
 });
 
+test("TD accounting combines unpaid entries by player without exposing addresses", () => {
+  const { gs } = load({});
+  const headings = ["Event", "Date", "Status", "Token", "US Chess ID", "Name", "Email",
+    "Amount", "Paid", "Rating fee", "Discount", "Payment review"];
+  const col = Object.fromEntries(headings.map((field, index) => [field, index]));
+  gs.Utilities.formatDate = () => "2026-12-11";
+  const entry = (token, date, email, amount, id = "11111111", name = "Player One") =>
+    ["classic", date, "registered", token, id, name, email, amount, "", "1.50", "", ""];
+  let reads = 0;
+  gs.readEntries_ = () => {
+    reads++;
+    return { col, rows: [
+      entry("first", "2026-10-17", "private@example.com", "16.50"),
+      entry("second", "2026-11-21", "", "11.50"),
+      entry("future", "2026-12-19", "private@example.com", "16.50"),
+      entry("another", "2026-11-21", "", "3.50", "22222222", "Player Two"),
+    ] };
+  };
+  gs.readPayments_ = () => ({ rows: [{ Token: "first", Received: "6.50", "Entry fee": "5.00", "Rating fee": "1.50" }] });
+  gs.livePendingPayments = () => new Set(["second"]);
+  assert.equal(gs.doPost({ parameter: { action: "outstandingPayments" } }).login, true);
+  assert.equal(reads, 0);
+  gs.signedInTd = (token, roles) => token === "td" && roles.includes("td") ? { td: {} } : { error: "Not authorized" };
+  eq(gs.doPost({ parameter: { action: "outstandingPayments", idToken: "td" } }), {
+    ok: true, players: [
+      { name: "Player One", due: 2150, emailEntries: 1, missingEmail: 1, pending: 1, review: 0 },
+      { name: "Player Two", due: 350, emailEntries: 0, missingEmail: 1, pending: 0, review: 0 },
+    ],
+  });
+});
+
 for (const store of STORES) {
   test(`any section's format changes until its first round is posted, a round robin drawing its numbers by lot and its rounds from its players (${store})`, () => {
     const { gs, rows } = load({ Tournaments: [], Players: [], Rounds: [] }, {}, store);

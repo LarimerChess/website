@@ -5,6 +5,9 @@
   const table = document.querySelector("#accounting-table");
   const body = table.querySelector("tbody");
   const total = table.querySelector("tfoot tr");
+  const outstandingStatus = document.querySelector("#outstanding-status");
+  const outstandingTable = document.querySelector("#outstanding-table");
+  const outstandingBody = outstandingTable.querySelector("tbody");
   const fields = ["outstanding", "remittable", "awaiting", "other", "paid"];
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -18,23 +21,52 @@
     for (const field of fields) row.insertCell().textContent = money.format(values[field] / 100);
   }
 
+  function showOutstanding(result) {
+    if (!result.ok) {
+      outstandingStatus.textContent = result.error || "Couldn't load unpaid balances.";
+      return;
+    }
+    for (const player of result.players) {
+      const row = outstandingBody.insertRow();
+      const label = document.createElement("th");
+      label.scope = "row";
+      label.textContent = player.name;
+      row.append(label);
+      row.insertCell().textContent = player.due || !player.review ? money.format(player.due / 100) : "Unknown";
+      row.insertCell().textContent = !player.emailEntries ? "No email" : player.missingEmail ? "Missing on some entries" : "On file";
+      const notes = [];
+      if (player.pending) notes.push("Online payment pending");
+      if (player.review) notes.push("Needs review");
+      row.insertCell().textContent = notes.join("; ") || "Unpaid";
+    }
+    outstandingTable.hidden = !result.players.length;
+    outstandingStatus.textContent = result.players.length ? "" : "No outstanding balances for past events.";
+  }
+
   async function load() {
     const request = ++requestNumber;
     table.hidden = true;
+    outstandingTable.hidden = true;
+    outstandingBody.replaceChildren();
+    outstandingStatus.textContent = "";
     refresh.disabled = true;
     signIn.hidden = true;
     status.textContent = "Loading Peak balances…";
     try {
       const credentials = await getCredentials();
-      const result = credentials
-        ? await postRegistration(new URLSearchParams({ action: "peakAccounting", ...credentials }), null)
-        : { login: true };
+      const ask = action => postRegistration(new URLSearchParams({ action, ...credentials }), null);
+      const [peakResponse, outstandingResponse] = credentials
+        ? await Promise.allSettled([ask("peakAccounting"), ask("outstandingPayments")])
+        : [{ value: { login: true } }, { value: { login: true } }];
       if (request !== requestNumber) return;
-      if (result.login) {
+      const result = peakResponse.value || {};
+      const debt = outstandingResponse.value || {};
+      if (result.login || debt.login) {
         status.textContent = "TD sign-in required for current balances.";
         signIn.hidden = false;
         return;
       }
+      showOutstanding(debt);
       if (!result.ok) {
         status.textContent = result.error || "Couldn't load the Peak report.";
         return;

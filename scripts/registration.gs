@@ -1474,7 +1474,7 @@ function doPost(e) {
     if (p.action === "tdPlayerPayments" && !p.idToken && !p.password) return json({ login: true });
     let td = null;
     if (p.idToken) {
-      const finance = ["financePost","financeHistory","financeAccess","peakAccounting"].includes(p.action);
+      const finance = ["financePost","financeHistory","financeAccess","peakAccounting","outstandingPayments"].includes(p.action);
       const signedIn = signedInTd(p.idToken, finance ? ["td","finance"] : DESK_ROLES);
       if (signedIn.error) return json(signedIn);
       td = signedIn.td;
@@ -1490,6 +1490,7 @@ function doPost(e) {
       case "financeHistory": return json(financeHistory());
       case "financePost": return json(financePost(p));
       case "peakAccounting": return json(peakAccounting());
+      case "outstandingPayments": return json(outstandingPayments());
       case "login": return json(td ? { ok: true, changes: changes(), maintenance, td } : { ok: true, changes: changes(), maintenance });
       case "whoami": return json({ td });
       case "changes": return json({ changes: changes(), maintenance });
@@ -2138,8 +2139,8 @@ function letters(s) {
   return String(s || "").normalize("NFD").replace(/[^A-Za-z]/g, "").toLowerCase();
 }
 
-function livePendingPayments(book, baskets = stripeBaskets_()) {
-  const pending = stripeCardPendingTokens(book);
+function livePendingPayments(book, baskets = stripeBaskets_(), quotes = stripeCardQuotes_()) {
+  const pending = stripeCardPendingTokens(book, undefined, true, quotes);
   for (const token of stripeBasketPendingTokens(baskets, book, true)) pending.add(token);
   return pending;
 }
@@ -4691,6 +4692,63 @@ function tdPaymentEntryError(p, row, col, book) {
 
 function tdPaymentPlayerRows(id, col, rows) {
   return rows.filter(row => row[col["US Chess ID"]] === id).sort((a, b) => b[col.Date].localeCompare(a[col.Date]));
+}
+
+function pastPaymentBalances_({col, rows}, book, pending, today) {
+  const ledger = ledgerByToken(book);
+  const payments = new Map();
+  for (const row of book.rows) {
+    if (!payments.has(row.Token)) payments.set(row.Token, []);
+    payments.get(row.Token).push(row);
+  }
+  const past = rows.filter(row => {
+    const date = row[col.Date];
+    return row[col.Token] && active(row[col.Status]) &&
+      /^\d{4}-(0[1-9]|1[0-2])(?:-\d\d)?$/.test(date) && date < today.slice(0, date.length);
+  });
+  const party = row => JSON.stringify([row[col["US Chess ID"]] || row[col.Token], row[col.Event], row[col.Date]]);
+  const counts = new Map();
+  for (const row of past) counts.set(party(row), (counts.get(party(row)) || 0) + 1);
+  const outstanding = [];
+  for (const row of past) {
+    const token = row[col.Token];
+    const balance = stripeBalance(row, col, book, payments.get(token) || [], ledger);
+    if (balance.balanceCents === 0) continue;
+    const address = String(row[col.Email] || "").trim().toLowerCase();
+    const review = balance.review || balance.balanceCents === null || counts.get(party(row)) > 1;
+    outstanding.push({
+      player: row[col["US Chess ID"]] || token, name: row[col.Name] || "Name unavailable",
+      event: row[col.Event], date: row[col.Date], token, category: row[col.Category],
+      balance: review ? null : balance.balanceCents, pending: pending.has(token), review,
+      email: /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(address) ? address : "",
+    });
+  }
+  return outstanding;
+}
+
+/** Keep address strings and registration tokens off the accounting page. */
+function outstandingPayments() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const entries = readEntries_(), book = readPayments_(), pending = livePendingPayments(book);
+    const today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+    const players = new Map();
+    for (const item of pastPaymentBalances_(entries, book, pending, today)) {
+      if (!players.has(item.player)) players.set(item.player, {
+        name: item.name, due: 0, emailEntries: 0, missingEmail: 0, pending: 0, review: 0,
+      });
+      const player = players.get(item.player);
+      player.due += item.balance ?? 0;
+      if (item.email) player.emailEntries++;
+      else player.missingEmail++;
+      if (item.pending) player.pending++;
+      if (item.review) player.review++;
+    }
+    return { ok: true, players: [...players.values()].sort((a,b) => b.due - a.due || a.name.localeCompare(b.name)) };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /** Behind the same authorization as the TD desk. */

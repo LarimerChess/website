@@ -757,6 +757,24 @@ section.td-table td { white-space: nowrap; }
         </table>
       </section>
     </section>
+    <section aria-labelledby="outstanding-heading">
+      <h2 id="outstanding-heading">Unpaid player balances</h2>
+      <p id="outstanding-status" role="status"></p>
+      <section id="outstanding-table" class="accounting-table" aria-label="Outstanding player balances" tabindex="0" hidden>
+        <table>
+          <caption>Past tournaments and completed club-night months</caption>
+          <thead>
+            <tr>
+              <th scope="col">Player</th>
+              <th scope="col">Balance</th>
+              <th scope="col">Email on registration</th>
+              <th scope="col">Payment status</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
+    </section>
     <section aria-labelledby="record-heading">
       <h2 id="record-heading">Record a late player payment</h2>
       <p>In the TD desk, choose the original tournament and record the payment against the player’s existing entry. Check the event’s <a href="/td/#money">Money section</a> for the receipt. On the next hourly calculation, Peak’s share of the received entry fee moves into <strong>Available to remit</strong> for that event month. Rating fees, card fees, and donations do not fund the Peak payment.</p>
@@ -768,6 +786,6 @@ section.td-table td { white-space: nowrap; }
     </section>
   </main>
   <script src="/register.js?v=2935f2977a" defer></script>
-  <script src="/td-accounting.js?v=c11d46a12c" defer></script>
+  <script src="/td-accounting.js?v=93dc8d6ce0" defer></script>
 </body>
 </html>
