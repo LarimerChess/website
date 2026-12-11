@@ -113,7 +113,7 @@
     return "";
   }
 
-  /** Each player's D_RNDnn: the result letter, the opponent's number (0 without a game), and the color.
+  /** Each player's D_RNDnn: the result letter, the opponent's number (0 when unpaired), and the assigned color.
    *  W, L, D; X and F for a win or loss by forfeit; B and H for a full- or half-point bye; U not played.
    *  A round robin's are by round too, though the format page has a round robin's D_RNDnn be the game against
    *  player n: MUIR rated the 2026-10-10 quad by round, and reads a player's own blank field as a game. */
@@ -128,8 +128,8 @@
         const points = Pairing.POINTS[g.result];
         if (!points) continue;
         [[g.white, g.black, "W", 0], [g.black, g.white, "B", 1]].forEach(([me, them, color, side]) => {
-          cells.get(me)[i] = /F/.test(g.result) ? `${points[side] ? "X" : "F"}0`
-            : `${{ 1: "W", 0.5: "D", 0: "L" }[points[side]]}${numbers.get(them)}${color}`;
+          const codes = g.result.includes("F") ? { 1: "X", 0: "F" } : { 1: "W", 0.5: "D", 0: "L" };
+          cells.get(me)[i] = `${codes[points[side]]}${numbers.get(them)}${color}`;
         });
       }
       for (const b of r.byes || []) cells.get(b.id)[i] = `${{ bye: "B", half: "H" }[Pairing.byeKind(b)] || "U"}0`;

@@ -39,6 +39,20 @@ test("each section is a section of the report, its players numbered within it", 
     ["2", "3", "OLIVE, OZ", "0", "L1B", "B0"]]);
 });
 
+test("paired forfeits identify both opponents by their section pairing numbers", () => {
+  const t = structuredClone(SECTIONS);
+  const game = t.rounds[0].games.find((g) => g.section === "Under 1400");
+  for (const [result, expected] of [
+    ["1F-0F", ["X3W", "B0", "F1B"]],
+    ["0F-1F", ["F3W", "B0", "X1B"]],
+    ["0F-0F", ["F3W", "B0", "F1B"]],
+  ]) {
+    game.result = result;
+    const rows = read(RatingReport.files(t, REPORT)["TDEXPORT.DBF"]);
+    assert.deepEqual(rows.filter((p) => p.D_SEC_NUM === "2").map((p) => p.D_RND01), expected, result);
+  }
+});
+
 test("the files don't change by accident", () => {
   const files = RatingReport.files(SECTIONS, REPORT);
   const hash = (name) => createHash("sha256").update(files[name]).digest("hex").slice(0, 16);
