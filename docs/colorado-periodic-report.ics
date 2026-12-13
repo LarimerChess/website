@@ -1,0 +1,56 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Larimer County Chess Club//Colorado periodic report//EN
+BEGIN:VEVENT
+UID:periodic-report-09-01@larimerchess.org
+DTSTAMP:20261213T120000Z
+DTSTART:20270901T090000
+DTEND:20270901T091500
+RRULE:FREQ=YEARLY
+TRANSP:TRANSPARENT
+SUMMARY:Prepare LCCC Colorado periodic report
+DESCRIPTION:Confirm state notices\, filing access\, report month\, and p
+ ayment with the Treasurer.\nColorado entity 20268258652\nhttps://github.
+ com/LarimerChess/website/blob/main/docs/colorado-periodic-report.md
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:PT0M
+DESCRIPTION:Prepare LCCC Colorado periodic report
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:periodic-report-10-01@larimerchess.org
+DTSTAMP:20261213T120000Z
+DTSTART:20271001T090000
+DTEND:20271001T091500
+RRULE:FREQ=YEARLY
+TRANSP:TRANSPARENT
+SUMMARY:File LCCC Colorado periodic report
+DESCRIPTION:Confirm the Treasurer files\, saves the receipt\, and sends
+  the report to the Secretary.\nColorado entity 20268258652\nhttps://githu
+ b.com/LarimerChess/website/blob/main/docs/colorado-periodic-report.md
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:PT0M
+DESCRIPTION:File LCCC Colorado periodic report
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:periodic-report-10-15@larimerchess.org
+DTSTAMP:20261213T120000Z
+DTSTART:20271015T090000
+DTEND:20271015T091500
+RRULE:FREQ=YEARLY
+TRANSP:TRANSPARENT
+SUMMARY:Verify LCCC Colorado periodic report
+DESCRIPTION:Check filing history\, good standing\, archives\, and the fi
+ ling log. Alert the Board today if unresolved.\nColorado entity 20268258
+ 652\nhttps://github.com/LarimerChess/website/blob/main/docs/colorado-per
+ iodic-report.md
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:PT0M
+DESCRIPTION:Verify LCCC Colorado periodic report
+END:VALARM
+END:VEVENT
+END:VCALENDAR

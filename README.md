@@ -4,6 +4,10 @@ The website of the Larimer County Chess Club in Fort Collins, Colorado: [larimer
 
 How each part works is in the opening comment of its file. This README says where things are and what runs them. The private side, the Google Sheets, their setup, and the steps on the day of an event, is in the docs repo's events/registration.md.
 
+## Annual filing
+
+The Treasurer files the [Colorado periodic report](docs/colorado-periodic-report.md) each October, starting in 2027. The guide includes the filing log and [annual calendar reminders](docs/colorado-periodic-report.ics).
+
 ## Pages
 
 | Page | Files |

@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bylaws · Larimer County Chess Club</title>
+  <meta name="description" content="Adopted bylaws of Larimer County Chess Club, a Colorado nonprofit corporation. Read all 13 articles on membership, the Board, finances, and club governance.">
+  <link rel="canonical" href="https://larimerchess.org/minutes/bylaws.html">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Larimer County Chess Club">
+  <meta property="og:title" content="Bylaws · Larimer County Chess Club">
+  <meta property="og:description" content="Adopted bylaws of Larimer County Chess Club, a Colorado nonprofit corporation. Read all 13 articles on membership, the Board, finances, and club governance.">
+  <meta property="og:url" content="https://larimerchess.org/minutes/bylaws.html">
+  <meta property="og:image" content="https://larimerchess.org/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Larimer County Chess Club seal beside the club name, Fort Collins, Colorado, and larimerchess.org.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" href="../fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <style>
+/* Fraunces and Inter, served from fonts/ (SIL Open Font License, see fonts/*-OFL.txt)
+   rather than Google Fonts, so pages don't wait on another origin. */
+@font-face {
+  font-family: "Fraunces";
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/fraunces-latin-ext.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Fraunces";
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/fraunces-latin.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 400 600;
+  font-display: swap;
+  src: url(/fonts/inter-latin-ext.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 400 600;
+  font-display: swap;
+  src: url(/fonts/inter-latin.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --bg: #faf8f4;
+  --fg: #1d1b18;
+  --muted: #6b655c;
+  --accent: #2f5d50;
+  --card: #ffffff;
+  --line: #e4ded3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161513;
+    --fg: #ece8e1;
+    --muted: #a39d93;
+    --accent: #7fb8a6;
+    --card: #1f1d1a;
+    --line: #34312c;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 17px/1.6 Inter, system-ui, sans-serif;
+}
+.wrap { max-width: 860px; margin: 0 auto; padding: 0 16px; }
+/* The TD desk uses the whole window, for its wide tables. */
+.wrap-full { max-width: none; }
+h1, h2, h3 { font-family: Fraunces, Georgia, serif; line-height: 1.15; }
+a { color: var(--accent); }
+
+.hero {
+  padding: 96px 0 72px;
+  border-bottom: 1px solid var(--line);
+  background:
+    repeating-conic-gradient(var(--line) 0 25%, transparent 0 50%) 0 0 / 48px 48px;
+}
+.hero .wrap { background: var(--bg); padding: 32px 16px; }
+.hero-brand {
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+.hero-brand img { display: block; width: 100%; height: auto; }
+@media (max-width: 600px) {
+  .hero { padding: 32px 0; }
+  .hero-brand { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .hero-brand img { width: 104px; }
+}
+.kicker { color: var(--muted); margin: 0; font-size: 14px; }
+.hero h1 { font-size: clamp(36px, 7vw, 60px); margin: 8px 0 12px; }
+.lede { font-size: 20px; color: var(--muted); max-width: 36em; }
+.button {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 10px 20px;
+  background: var(--accent);
+  color: var(--bg);
+  border-radius: 6px;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+section { padding: 40px 0; border-bottom: 1px solid var(--line); }
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 16px;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+}
+.card h3 { margin: 0 0 4px; }
+.card p { margin: 0; color: var(--muted); }
+.board-row + .board-row { margin-top: 16px; }
+@media (min-width: 600px) {
+  .board-row { display: flex; flex-wrap: wrap; justify-content: center; }
+  .board-row .card { flex: 0 1 220px; }
+}
+footer { color: var(--muted); font-size: 14px; padding: 32px 16px; }
+
+main > h1 { font-size: clamp(32px, 6vw, 48px); margin: 8px 0 12px; }
+main > .kicker { padding-top: 32px; }
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin: 20px 0;
+}
+.section-head h2 { margin: 0; }
+.events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+.event {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+.event { position: relative; }
+.event-date {
+  flex: none;
+  width: 64px;
+  text-align: center;
+  border-right: 1px solid var(--line);
+  padding: 4px 12px 4px 0;
+}
+.event-month {
+  display: block;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.event-day {
+  display: block;
+  font: 600 30px/1.1 Fraunces, Georgia, serif;
+}
+.event-date-range { width: 84px; }
+.event-date-range .event-day { font-size: 24px; }
+.event-date-endpoint {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.event-body { min-width: 0; }
+.event-body h3 { margin: 0 0 2px; font-size: 18px; }
+.event-meta { margin: 0; color: var(--muted); font-size: 15px; }
+.event-club { border-left: 4px solid var(--accent); padding-left: 13px; }
+.event-club-label {
+  margin: 0 0 2px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+address { font-style: normal; margin: 12px 0 0; line-height: 1.5; }
+
+[hidden] { display: none !important; }
+.filter-menu {
+  font: inherit;
+  font-size: 15px;
+  padding: 6px 14px;
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--fg);
+  cursor: pointer;
+}
+.filter-menu:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A bar of menu chips that stays under the navigation, like the chip bars in map and
+   shopping apps, so the filters never take over the screen. */
+.filter-bar {
+  position: sticky;
+  top: var(--nav-height, 0px);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 20px -16px 0;
+  padding: 10px 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.filter-menu::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 3px 8px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.filter-menu-set { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.filter-options {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 180px;
+  max-width: calc(100vw - 16px);
+  max-height: 60vh;
+  padding: 6px;
+  overflow-y: auto;
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+.filter-options:popover-open { display: flex; flex-direction: column; }
+.filter-options button {
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg);
+  cursor: pointer;
+}
+.filter-options button:hover { background: var(--bg); }
+.filter-options button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.filter-options button[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
+.filter-options button[aria-pressed="true"]::after { content: " ✓" / ""; }
+.event-group h2 { margin: 28px 0 12px; font-size: 22px; }
+.events-empty { color: var(--muted); }
+/* Not a scroll anchor: Chrome would keep it in view as cards are added above it, and in view it shows more again. */
+.events-more { display: block; margin: 24px auto 0; font: inherit; font-weight: 600; cursor: pointer; overflow-anchor: none; }
+/* Until the cards arrive, a filtered list holds a screen's height, so what follows it starts
+   off-screen and isn't seen to jump when dozens of cards push it down. If the reader is already
+   past it, the browser keeps what they see in place, anchored on that rather than the empty list. */
+[data-events][data-filters]:empty { min-height: 100vh; overflow-anchor: none; }
+
+html { scroll-padding-top: var(--nav-height, 80px); }
+.site-nav { position: sticky; top: 0; z-index: 3; border-bottom: 1px solid var(--line); background: var(--bg); }
+.site-nav .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.site-nav a { color: var(--fg); text-decoration: none; }
+.site-nav .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 18px/1.2 Fraunces, Georgia, serif;
+}
+.site-nav .brand img { flex: none; }
+.site-nav ul { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; padding: 0; list-style: none; font-size: 15px; font-weight: 600; }
+.site-nav a:hover, .site-nav a[aria-current] { color: var(--accent); }
+.site-nav ul a[aria-current] { text-decoration: underline; text-underline-offset: 6px; }
+.site-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+main > h1:first-child { margin-top: 32px; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.event-year { display: block; font-size: 12px; color: var(--muted); }
+/* The title's button stretches over the whole card, so the card opens the details;
+   links in the card sit above it. */
+.event-open {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.event-open::after { content: ""; position: absolute; inset: -1px; border-radius: 8px; }
+.event-open:focus-visible { outline: none; }
+.event-open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.event:hover, .event:has(.event-open[aria-expanded="true"]) { border-color: var(--accent); }
+.event-body a { position: relative; z-index: 1; }
+.event-date { order: -1; }
+.skip-link { position: absolute; left: 16px; top: -48px; z-index: 10; padding: 8px 16px; background: var(--accent); color: var(--bg); border-radius: 6px; font-weight: 600; }
+.skip-link:focus { top: 8px; }
+.prices { width: auto; min-width: min(100%, 420px); margin: 20px 0 8px; border-collapse: collapse; }
+.prices caption { text-align: left; font-weight: 600; margin-bottom: 6px; }
+.prices th, .prices td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; }
+.prices thead th, .prices tbody th { font-weight: 600; }
+.prices td { white-space: nowrap; }
+.button-secondary { background: none; color: var(--accent); border: 1px solid var(--accent); }
+.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.event-dialog {
+  width: min(640px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 0;
+  overflow: auto;
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.3);
+}
+.event-dialog::backdrop { background: rgb(0 0 0 / 0.55); }
+.event-dialog-body { padding: 24px 24px 8px; overflow-wrap: anywhere; }
+.event-dialog h2 { margin: 0 0 8px; padding-right: 40px; font-size: 26px; }
+.event-dialog h2:focus { outline: none; }
+.event-dialog-date { margin: 0; font-weight: 600; }
+.event-add { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 4px 0 20px; }
+.event-dialog-place { margin: 0 0 4px; }
+.event-description { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 4px; }
+.event-description ul { padding-left: 20px; }
+.event-dialog-close {
+  display: block;
+  margin: 0 24px 24px auto;
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 20px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.event-dialog-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.event-dialog-x {
+  position: sticky;
+  top: 8px;
+  z-index: 1;
+  display: block;
+  width: 44px;
+  height: 44px;
+  margin: 8px 8px -52px auto;
+  padding: 0;
+  font: inherit;
+  font-size: 28px;
+  line-height: 1;
+  color: var(--fg);
+  background: var(--card);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.event-dialog-x:hover { background: var(--bg); }
+.event-dialog-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.register-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; max-width: 28em; }
+.register-form label { font-weight: 600; margin-top: 12px; }
+.register-form input, .register-form select {
+  font: inherit;
+  padding: 8px 10px;
+  color: var(--fg);
+  background: var(--card);
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+}
+.register-form input:focus-visible, .register-form select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.register-form .button { justify-self: start; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.register-form .button:disabled { opacity: 0.6; cursor: wait; }
+.register-hint { margin: 0; font-size: 14px; color: var(--muted); }
+.register-saved { margin: 4px 0 8px; padding: 0; border: 0; }
+.entries-pick + .register-saved { margin-top: 20px; }
+.register-saved legend { padding: 0; font-weight: 600; }
+.register-saved ul { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.register-saved li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.register-saved button { font: inherit; padding: 6px 12px; color: var(--accent); background: var(--card); border: 1px solid var(--accent); border-radius: 6px; cursor: pointer; text-align: left; }
+.register-saved .register-pick { font-weight: 600; }
+.register-saved .register-forget { font-size: 14px; padding: 4px 10px; border-color: var(--muted); color: var(--fg); }
+.register-saved button:focus-visible, .register-remember input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.register-remember { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; margin-top: 12px; }
+.register-form .register-remember label { margin-top: 0; font-weight: 400; }
+.register-remember input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.register-remember .register-hint { grid-column: 2; }
+/* A field for bots only: off screen rather than display: none, which some bots skip. */
+.register-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.entries { border-collapse: collapse; }
+.entries th, .entries td { padding: 6px 16px 6px 0; border-bottom: 1px solid var(--line); text-align: left; }
+.entries td:last-child { font-variant-numeric: tabular-nums; }
+
+.next-up {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+.next-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 20px;
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  text-decoration: none;
+}
+.next-card:hover { border-color: var(--accent); }
+.next-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.next-kicker { color: var(--muted); font-size: 14px; }
+.next-title { font: 600 24px/1.2 Fraunces, Georgia, serif; }
+.next-when { color: var(--muted); margin-bottom: 12px; }
+.next-button { align-self: flex-start; margin-top: auto; }
+
+.event-register { margin: 12px 0 8px; }
+.event-card-register { margin-top: 8px; padding: 6px 16px; font-size: 15px; }
+
+.td-combobox { position: relative; }
+.td-combobox input { width: 100%; }
+.td-players {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  max-height: 320px;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--card);
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+}
+.td-players li { padding: 6px 12px; cursor: pointer; }
+.td-players li[aria-selected="true"], .td-players li:hover { background: var(--bg); color: var(--accent); }
+.td-players .td-none { color: var(--muted); cursor: default; }
+.td-chosen { margin: 4px 0 0; }
+/* Positioned, so the visually hidden labels in a wide table stay inside its scrolling box
+   instead of widening the page. */
+.td-table { overflow-x: auto; position: relative; }
+.td-entries td { white-space: nowrap; }
+.td-action { font: inherit; font-size: 14px; padding: 4px 10px; color: var(--accent); background: none; border: 1px solid var(--accent); border-radius: 6px; cursor: pointer; }
+.td-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.td-action + .td-action { margin-left: 6px; }
+.td-out td { color: var(--muted); }
+.register-form textarea { font: inherit; padding: 8px 10px; color: var(--fg); background: var(--card); border: 1px solid var(--muted); border-radius: 6px; }
+.td-incidents, .td-ledger, .td-messages { padding-left: 20px; }
+.td-messages li + li { margin-top: 12px; }
+.td-messages p { margin: 4px 0; white-space: pre-line; }
+.td-messages a + a { margin-left: 16px; }
+.entries-all section .entries { margin-bottom: 16px; }
+/* Room for the lists before they load, so the footer doesn't start on screen and jump down. */
+.entries-all { min-height: calc(100vh - 200px); }
+.td-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.td-pact { display: block; font-size: 14px; color: var(--muted); white-space: nowrap; }
+section.td-table { padding: 0; border-bottom: 0; }
+section.td-table:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+section.td-table td { white-space: nowrap; }
+/* A wide table runs into the right margin before it scrolls: 50vw + 390px reaches the window's edge, less the gutter and a scrollbar. */
+@media (min-width: 900px) {
+  .wrap:not(.wrap-full) .td-table { width: max-content; max-width: calc(50vw + 390px); }
+}
+.wallchart td { vertical-align: top; }
+.table-note { margin: 4px 0 16px; font-size: 15px; color: var(--muted); max-width: 52em; }
+.wallchart td small { display: block; font-size: 14px; color: var(--muted); }
+.field-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 12px; position: relative; }
+.register-form .field-row label { margin-top: 0; }
+.field-row input:not([type=time]) { width: 6em; }
+.run-report-controls { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
+.run-report-controls legend { padding: 0; font-weight: 600; }
+.run-report-controls .field-row input { width: 13em; max-width: 100%; }
+.run-report-controls label { min-width: 7em; }
+.run-report-controls code { font-size: 0.95em; white-space: nowrap; user-select: all; }
+.run-report-control-error:empty { display: none; }
+.run-report-control-error { margin: 4px 0 0; padding-left: 12px; border-left: 4px solid var(--accent); font-weight: 600; }
+.field-row #td-contacts-search { width: 16em; max-width: 100%; }
+.td-contacts-tools { max-width: none; }
+.td-contact-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.run-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: relative; margin: 16px 0 0; }
+.run-top .field-row { margin-left: 8px; }
+.run-start, .run-report { max-width: 40em; }
+.run-top .run-status { margin: 0; }
+.run-top label { font-weight: 600; }
+.run-top .field-row { margin-top: 0; position: static; }
+.run-top select { font: inherit; padding: 8px 10px; color: var(--fg); background: var(--card); border: 1px solid var(--muted); border-radius: 6px; }
+.run-top select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hint-button { font: inherit; font-size: 13px; font-weight: 700; line-height: 1; width: 22px; height: 22px; padding: 0; color: var(--accent); background: none; border: 1px solid var(--accent); border-radius: 50%; cursor: help; vertical-align: middle; }
+.hint-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hint-text { display: none; position: absolute; z-index: 5; left: 0; top: calc(100% + 6px); width: max-content; max-width: min(28em, calc(100vw - 32px)); padding: 8px 10px; font-size: 14px; font-weight: 400; line-height: 1.4; color: var(--fg); background: var(--card); border: 1px solid var(--muted); border-radius: 6px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); }
+.hint:hover .hint-text, .hint-button:focus-visible + .hint-text, .hint-button[aria-expanded="true"] + .hint-text { display: block; }
+.hint[data-dismissed] .hint-text { display: none; }
+/* A hint shown as a popover, over a box that scrolls; pairings.js places it by its button. */
+.hint-pop:popover-open { display: block; position: fixed; inset: auto; margin: 0; }
+.run-sections { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; position: relative; }
+.run-sections legend { position: relative; padding: 0; font-weight: 600; }
+.run-section-row { display: grid; grid-template-columns: minmax(0, 1fr) 6.5em; gap: 8px; align-items: end; margin-top: 8px; }
+.register-form .run-section-row label { display: block; margin-top: 0; font-weight: 400; font-size: 14px; }
+.run-section-row input, .run-section-row select { width: 100%; box-sizing: border-box; }
+.run-names-list { margin: 8px 0 12px; padding-left: 24px; }
+.run-names-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; margin-top: 8px; }
+/* On a phone, a section's format goes under its name. */
+.run-names-format { grid-column: 1 / -1; grid-row: 2; }
+@media (min-width: 600px) {
+  .run-section-row { grid-template-columns: minmax(0, 1fr) 6.5em auto auto; }
+  .run-names-list li { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+  .run-names-format { grid-column: auto; grid-row: auto; }
+}
+.run-names-list input { width: 100%; box-sizing: border-box; }
+.run-sections-edit { margin: 16px 0; }
+.run-sections-edit summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.run-arena-sections { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; position: relative; }
+.run-arena-sections legend { position: relative; padding: 0; font-weight: 600; }
+.run-arena-section-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: end; margin-top: 8px; }
+.register-form .run-arena-section-row label { display: block; margin-top: 0; font-weight: 400; font-size: 14px; }
+.run-arena-section-row input[type="text"] { width: 100%; box-sizing: border-box; }
+.run-arena-sections-form { max-width: 40em; }
+.run-arena-section-checks { display: grid; gap: 4px; align-self: end; }
+.run-arena-section-check { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.register-form .run-arena-section-check label { display: inline; font-size: 15px; }
+.run-arena-section-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+@media (min-width: 600px) {
+  .run-arena-section-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; }
+}
+.run-arena-boards h4 { margin: 16px 0 4px; }
+.arena-note:empty { display: none; }
+.arena-available { display: grid; gap: 6px; margin: 8px 0 12px; padding: 0; list-style: none; }
+.arena-available li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.arena-available-me { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.arena-available-me input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.arena-pact { min-width: 0; margin: 0 0 8px; padding: 0; border: 0; }
+.arena-pact legend { padding: 0; font-weight: 600; }
+.arena-pact div { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.register-form .arena-pact input { width: 20px; height: 20px; margin: 0; padding: 0; accent-color: var(--accent); }
+.register-form .arena-pact label { margin-top: 0; font-weight: 400; }
+.arena-challenge .td-buttons { align-items: center; }
+.td-byes { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
+.td-byes legend { padding: 0; font-weight: 600; }
+.td-byes-boxes { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 4px 0; }
+.register-form .td-byes label { display: flex; align-items: center; gap: 6px; margin-top: 0; font-weight: 400; }
+.td-byes input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.run-extra-set { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
+.run-extra-set legend { padding: 0; font-weight: 600; }
+.run-extra-players { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 4px 0; }
+.register-form .run-extra-players label { display: flex; align-items: center; gap: 6px; margin-top: 0; font-weight: 400; }
+.run-extra-players input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.run-extra-add { max-width: 100%; margin: 4px 0; font: inherit; padding: 4px 8px; color: var(--fg); background: var(--card); border: 1px solid var(--muted); border-radius: 6px; }
+.entries-bye-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 4px 0; }
+.entries-bye-choice select { max-width: 100%; }
+.entries-bye-choice select, .td-entries label select { font: inherit; padding: 4px 8px; color: var(--fg); background: var(--card); border: 1px solid var(--muted); border-radius: 6px; }
+.entries-bye-choice select:focus-visible, .td-entries label select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.round-menu { margin: 12px 0 8px; }
+.round-menu label { font-weight: 600; }
+.round-menu select { font: inherit; padding: 6px 10px; color: var(--fg); background: var(--card); border: 1px solid var(--muted); border-radius: 6px; }
+.round-menu select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.report { margin: 12px 0; padding: 12px 16px; background: var(--card); border: 1px solid var(--accent); border-radius: 8px; }
+.report p { margin: 0 0 8px; }
+.report p:last-child { margin-bottom: 0; }
+.report-find { margin: 16px 0 8px; }
+.td-action[aria-pressed="true"] { color: var(--bg); background: var(--accent); }
+.td-action:disabled { opacity: 0.6; cursor: wait; }
+.run-conflict { font-weight: 600; }
+.run-unpaired td:first-child { font-weight: 600; }
+.run-label { margin: 12px 0 4px; font-weight: 600; }
+.run-tools p { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 12px 0; }
+.run-tools strong { flex-basis: 100%; }
+.run-field { display: inline-flex; flex-direction: column; min-width: 0; max-width: 100%; font-size: 14px; }
+.run-field select, .run-games select { max-width: 100%; }
+.run-problems { margin: 12px 0; padding-left: 12px; border-left: 4px solid var(--accent); }
+.run-problems p { margin: 0; font-weight: 600; }
+.run-problems ul { margin: 4px 0 0; padding-left: 20px; }
+.td-saving { list-style: none; padding: 0; margin: 8px 0 0; }
+.td-saving li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.td-save-pending { color: var(--muted); }
+.td-save-failed { font-weight: 600; }
+
+/* The TD desk: one event for the whole page, chosen in the menu bar. */
+.td-nav-event { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 320px; min-width: 0; }
+.td-nav-event label { font-weight: 600; }
+.td-nav-event select {
+  flex: 1 1 160px;
+  min-width: 0;
+  font: inherit;
+  font-weight: 600;
+  padding: 6px 10px;
+  color: var(--fg);
+  background: var(--card);
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+}
+.td-nav-event select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.td-nav-event .button { margin-top: 0; padding: 6px 14px; }
+.td-grid { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 32px; }
+.td-grid > section { padding: 24px 0; }
+@media (min-width: 1000px) {
+  .td-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .td-span { grid-column: 1 / -1; }
+}
+/* The menu bar names the event, so the desk's sections go without visible headings or dividers;
+   the headings stay for screen readers, and the subheadings that tell tables apart stay small. */
+.td-grid > section { border-bottom: 0; padding: 8px 0; }
+.td-grid > section > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.td-grid h3 { margin: 16px 0 4px; font: 600 15px/1.3 Inter, system-ui, sans-serif; color: var(--muted); }
+.td-grid h3.run-round-title { color: var(--fg); font-size: 17px; }
+.td-login > div:not([hidden]) { display: contents; }
+.td-login .td-google { justify-self: stretch; }
+.td-who { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+
+.network-activity {
+  width: min(360px, calc(100% - 32px));
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+  text-align: center;
+  box-shadow: 0 12px 48px #0003;
+}
+.network-activity::backdrop { background: #0007; }
+.network-activity p { margin: 12px 0 0; }
+.network-spinner {
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: network-spin 0.8s linear infinite;
+}
+@keyframes network-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .network-spinner { animation: none; }
+}
+
+#pay-form select { max-width: 100%; }
+
+#pay-review, #pay-checkout {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 56px;
+  padding: 14px 28px;
+  border: 0;
+  font-family: inherit;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+@media (max-width: 600px) {
+  #pay-review, #pay-checkout { width: 100%; }
+}
+#balance-sheet { width: 100%; max-width: 40em; border-collapse: collapse; margin-bottom: 12px; }
+#balance-sheet caption { text-align: left; padding-bottom: 12px; color: var(--muted); }
+#balance-sheet th, #balance-sheet td { padding: 5px 8px; text-align: left; }
+#balance-sheet td, #balance-sheet thead th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+#balance-sheet th[scope="row"] { font-weight: normal; }
+#balance-sheet th[scope="rowgroup"] { padding-top: 16px; color: var(--accent); }
+#balance-sheet tbody tr:last-child > *, #balance-sheet tfoot tr > * { border-top: 1px solid var(--line); font-weight: 600; }
+.pay-search-row { display: flex; align-items: center; gap: 8px; }
+.pay-search-row .td-combobox { flex: 1; min-width: 0; }
+.pay-search-row .button { white-space: nowrap; }
+.pay-entries { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 20px; }
+.pay-entries th, .pay-entries td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
+.pay-entries th:first-child, .pay-entries td:first-child { width: 2.5em; text-align: center; }
+.pay-entries th:nth-child(3), .pay-entries td:nth-child(3) { width: 6.5em; }
+.pay-entries th:nth-child(4), .pay-entries td:nth-child(4) { width: 5.5em; text-align: right; }
+.pay-entries tbody th { font-weight: 400; }
+.pay-entries small { display: block; color: var(--muted); }
+.pay-entries input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+@media (max-width: 480px) {
+  .pay-entries { font-size: 14px; }
+  .pay-entries th, .pay-entries td { padding: 8px 4px; }
+}
+</style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <nav class="site-nav" aria-label="Main">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/favicon.svg" alt="" width="20" height="20">Larimer County Chess Club</a>
+      <ul>
+        <li><a href="/events/">Events</a></li>
+        <li><a href="/entries/">Entries</a></li>
+        <li><a href="/pairings/">Pairings</a></li>
+        <li><a href="/standings/">Standings</a></li>
+        <li><a href="/results/">Results</a></li>
+        <li><a href="/scholastic/">Scholastic</a></li>
+        <li><a href="/#join">Join</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main id="main" class="wrap">
+    <p class="kicker"><a href="./">Board meeting minutes</a></p>
+    <h1>Bylaws of Larimer County Chess Club</h1>
+    <p>A Colorado nonprofit corporation</p>
+    <p><em>Adopted and signed. This public copy contains all 13 articles. The Secretary keeps the signed original.</em></p>
+    <details>
+      <summary>Jump to an article</summary>
+      <ol>
+        <li><a href="#article-1">Name and offices</a></li>
+        <li><a href="#article-2">Purposes and limitations</a></li>
+        <li><a href="#article-3">Members</a></li>
+        <li><a href="#article-4">Board of directors</a></li>
+        <li><a href="#article-5">Meetings of the Board</a></li>
+        <li><a href="#article-6">Officers</a></li>
+        <li><a href="#article-7">Committees</a></li>
+        <li><a href="#article-8">Conflicts of interest</a></li>
+        <li><a href="#article-9">Financial administration</a></li>
+        <li><a href="#article-10">Records, reports, and compliance</a></li>
+        <li><a href="#article-11">Indemnification and insurance</a></li>
+        <li><a href="#article-12">Amendments</a></li>
+        <li><a href="#article-13">Dissolution</a></li>
+      </ol>
+    </details>
+
+    <section id="article-1">
+      <h2>Article I. Name and offices</h2>
+      <p id="section-1-1"><strong>1.1 Name.</strong> The name of this corporation is Larimer County Chess Club (the "Club" or "LCCC"), a nonprofit corporation organized under the Colorado Revised Nonprofit Corporation Act, C.R.S. § 7-121-101 <em>et seq.</em></p>
+      <p id="section-1-2"><strong>1.2 Principal Office.</strong> The principal office of the Club shall be located at such place in Larimer County, Colorado, as the Board of Directors may designate. The Club may hold its activities at one or more venues secured by agreement, and no such venue shall be deemed the principal office by reason of use.</p>
+      <p id="section-1-3"><strong>1.3 Registered Office and Agent.</strong> The Club shall continuously maintain a registered agent and registered office in Colorado as required by law. The registered agent and office may be changed by the Board of Directors upon filing with the Colorado Secretary of State.</p>
+    </section>
+
+    <section id="article-2">
+      <h2>Article II. Purposes and limitations</h2>
+      <p id="section-2-1"><strong>2.1 General Purpose.</strong> The Club is organized and shall be operated exclusively for charitable and educational purposes within the meaning of Section 501(c)(3) of the Internal Revenue Code of 1986, as amended (the "Code"), or the corresponding section of any future federal tax code.</p>
+      <p id="section-2-2"><strong>2.2 Specific Purposes.</strong> In furtherance of its general purpose, the Club may:</p>
+      <p>(a) provide chess instruction and educational programming to youth, students, and adults, including training for tournament directors, coaches, and volunteers;</p>
+      <p>(b) organize and conduct chess tournaments, leagues, and other competitions, including events rated by the United States Chess Federation;</p>
+      <p>(c) maintain regular opportunities for community chess play in Larimer County, Colorado;</p>
+      <p>(d) reduce financial barriers to participation, including by offering programming to youth and student participants at no charge;</p>
+      <p>(e) provide the public with information about chess opportunities in Larimer County and the surrounding region, including events organized by others, provided that any benefit to those organizers is incidental to the Club's educational purposes; and</p>
+      <p>(f) support youth and other players in competing in local, regional, and national tournaments and leagues, including by fielding teams, organizing travel, and providing financial assistance to participants selected on an objective and nondiscriminatory basis, and not on terms more favorable to directors, officers, or their family members than to others.</p>
+      <p id="section-2-3"><strong>2.3 Open Participation.</strong> Club programming shall be open to the general public without regard to race, color, national origin, religion, sex, age, disability, or any other characteristic protected by applicable law. Participation in Club programming shall not be conditioned on membership in, adherence to, or affiliation with any religious organization, including any organization whose facilities the Club may use.</p>
+      <p id="section-2-4"><strong>2.4 Prohibition on Private Inurement.</strong> No part of the net earnings of the Club shall inure to the benefit of, or be distributable to, its directors, officers, or other private persons, except that the Club may pay reasonable compensation for services actually rendered and make payments and distributions in furtherance of the purposes set forth in this Article.</p>
+      <p id="section-2-5"><strong>2.5 Political and Legislative Activity.</strong> No substantial part of the activities of the Club shall consist of carrying on propaganda or otherwise attempting to influence legislation, and the Club shall not participate in or intervene in (including by publishing or distributing statements) any political campaign on behalf of or in opposition to any candidate for public office.</p>
+      <p id="section-2-6"><strong>2.6 Limitation on Activities.</strong> Notwithstanding any other provision of these Bylaws, the Club shall not carry on any activity not permitted to be carried on by (a) a corporation exempt from federal income tax under Section 501(c)(3) of the Code, or the corresponding section of any future federal tax code, or (b) a corporation contributions to which are deductible under Section 170(c)(2) of the Code, or the corresponding section of any future federal tax code.</p>
+      <p id="section-2-7"><strong>2.7 Relationship to Articles.</strong> Sections 2.1 through 2.6 restate provisions of the Club's Articles of Incorporation. In the event of any conflict, the Articles of Incorporation control.</p>
+    </section>
+
+    <section id="article-3">
+      <h2>Article III. Members</h2>
+      <p id="section-3-1"><strong>3.1 No Members.</strong> The Club shall have no members within the meaning of the Colorado Revised Nonprofit Corporation Act. All corporate powers shall be exercised by or under the authority of the Board of Directors.</p>
+      <p id="section-3-2"><strong>3.2 Participants.</strong> Persons who pay session fees, monthly fees, tournament entry fees, or administrative dues, and persons who participate in Club programming, are participants and not members. Participants have no voting rights, no right to elect directors, and no ownership or property interest in the Club or its assets. The Board may establish non-voting participant categories, recognition, or privileges by resolution.</p>
+    </section>
+
+    <section id="article-4">
+      <h2>Article IV. Board of directors</h2>
+      <p id="section-4-1"><strong>4.1 General Powers.</strong> The business, property, and affairs of the Club shall be managed by, and all corporate powers shall be exercised by or under the authority of, the Board of Directors (the "Board"). The Board establishes policy, approves the annual budget, oversees financial operations, authorizes facility and vendor agreements, and appoints officers.</p>
+      <p id="section-4-2"><strong>4.2 Number.</strong> The Board shall consist of not fewer than three (3) and not more than nine (9) directors. The number of directors within that range shall be fixed from time to time by resolution of the Board. No reduction in the authorized number of directors shall shorten the term of any incumbent director. Junior Board Representatives described in Section 4.11 are not directors and are not included in the number of directors.</p>
+      <p id="section-4-3"><strong>4.3 Qualifications.</strong> Directors shall be individuals at least eighteen (18) years of age. The appointment of a Junior Board Representative under Section 4.11 does not create an exception to this requirement because the representative is not a director. A majority of the directors then in office shall not be related to one another by blood, marriage, adoption, or domestic partnership, and shall not be involved in a business relationship with one another apart from service to the Club.</p>
+      <p id="section-4-4"><strong>4.4 Initial Directors.</strong> The initial Board of Directors shall consist of the following individuals, who shall serve until the first annual meeting and until their successors are elected and qualified:</p>
+      <table>
+        <thead><tr><th scope="col">Name</th><th scope="col">Initial Office</th></tr></thead>
+        <tbody>
+          <tr><td>Jared Hall</td><td>Director / President</td></tr>
+          <tr><td>Andrew Pineda</td><td>Treasurer</td></tr>
+          <tr><td>Patrick Zijlstra</td><td>Secretary</td></tr>
+        </tbody>
+      </table>
+      <p id="section-4-5"><strong>4.5 Term.</strong> Each director shall serve a term of two (2) years and until a successor is elected and qualified. Directors may serve an unlimited number of consecutive terms unless otherwise provided by Board resolution. Terms may be staggered by Board resolution so that approximately half of the Board is elected each year.</p>
+      <p id="section-4-6"><strong>4.6 Election.</strong> Directors shall be elected by a majority vote of the directors then in office at the annual meeting of the Board or at any regular or special meeting called for that purpose.</p>
+      <p id="section-4-7"><strong>4.7 Resignation.</strong> A director may resign at any time by delivering written notice to the President or Secretary. Resignation is effective upon delivery unless the notice specifies a later effective date.</p>
+      <p id="section-4-8"><strong>4.8 Removal.</strong> Any director may be removed, with or without cause, by the affirmative vote of two-thirds (2/3) of the directors then in office, excluding the director whose removal is under consideration, at a meeting for which the notice stated that removal was a purpose of the meeting.</p>
+      <p id="section-4-9"><strong>4.9 Vacancies.</strong> Any vacancy on the Board, including a vacancy resulting from an increase in the authorized number of directors, may be filled by a majority vote of the directors then in office, even if less than a quorum. A director elected to fill a vacancy serves for the unexpired term of the predecessor.</p>
+      <p id="section-4-10"><strong>4.10 Compensation.</strong> Directors shall serve without compensation for their service as directors. Directors may be reimbursed for reasonable expenses actually incurred on behalf of the Club, subject to Board-adopted expense policy. A director may receive reasonable compensation for services rendered to the Club in a separate capacity (for example, as an instructor or tournament director) only if approved under the procedures in Article VIII.</p>
+      <p id="section-4-11"><strong>4.11 Junior Board Representatives.</strong> The Board may appoint up to two (2) individuals under eighteen (18) years of age to serve as Junior Board Representatives, each for a term of one (1) year, subject to the written consent of the individual's parent or legal guardian. A Junior Board Representative may receive notice of and attend Board meetings and may participate in discussion, except when the Board determines that exclusion is appropriate to protect confidential or privileged information, address personnel or disciplinary matters, or protect the best interests of the Club. Each Junior Board Representative is an advisory participant only and is not a director, officer, member, agent, or fiduciary of the Club by reason of service in that position; has no vote; is not counted in determining the number of directors or a quorum; may not serve on a committee exercising the authority of the Board; and has no authority to bind or act on behalf of the Club. The Board may remove a Junior Board Representative at any time, with or without cause. Service ends automatically upon the representative's eighteenth birthday unless the Board elects the individual as a director in accordance with Section 4.6. The Board may adopt reasonable participation, confidentiality, safety, and conduct requirements for the position. Nothing in this Section limits liability arising from the representative's own unlawful or wrongful conduct.</p>
+    </section>
+
+    <section id="article-5">
+      <h2>Article V. Meetings of the Board</h2>
+      <p id="section-5-1"><strong>5.1 Annual Meeting.</strong> The Board shall hold an annual meeting each year at a time and place fixed by the Board, for the election of directors and officers, approval of the annual budget, and transaction of other business.</p>
+      <p id="section-5-2"><strong>5.2 Regular Meetings.</strong> The Board shall hold regular meetings not less often than quarterly, at times and places fixed by Board resolution. No further notice of a regular meeting is required once the schedule has been fixed and communicated to all directors.</p>
+      <p id="section-5-3"><strong>5.3 Special Meetings.</strong> Special meetings may be called by the President or by any two (2) directors.</p>
+      <p id="section-5-4"><strong>5.4 Notice.</strong> Notice of any special meeting shall be given to each director not less than three (3) days before the meeting, stating the date, time, place, and means of remote participation. Notice may be given in person, by telephone, by electronic mail, or by text message to the contact information on record for the director. Notice of the general purpose of a special meeting is required only where these Bylaws or applicable law so provide.</p>
+      <p id="section-5-5"><strong>5.5 Waiver of Notice.</strong> A director may waive notice before or after the meeting by written waiver. Attendance at a meeting constitutes waiver of notice unless the director attends for the express purpose of objecting to the transaction of business on the ground that the meeting was not lawfully called or convened, and does not thereafter vote for or assent to action taken.</p>
+      <p id="section-5-6"><strong>5.6 Quorum.</strong> A majority of the directors then in office constitutes a quorum for the transaction of business. If a quorum is not present, a majority of the directors present may adjourn the meeting to another time without further notice other than announcement at the meeting.</p>
+      <p id="section-5-7"><strong>5.7 Manner of Acting.</strong> The affirmative vote of a majority of the directors present at a meeting at which a quorum is present is the act of the Board, except where a greater vote is required by these Bylaws, the Articles of Incorporation, or applicable law. Each director has one vote. Voting by proxy is not permitted.</p>
+      <p id="section-5-8"><strong>5.8 Remote Participation.</strong> Any director may participate in any meeting by conference telephone, video conference, or any other means of communication by which all participating directors can hear one another simultaneously. Participation by such means constitutes presence in person at the meeting.</p>
+      <p id="section-5-9"><strong>5.9 Action Without a Meeting.</strong> Any action required or permitted to be taken at a Board meeting may be taken without a meeting if all directors then in office consent in writing, including by electronic mail. The written consents shall be filed with the minutes and have the same effect as a unanimous vote.</p>
+      <p id="section-5-10"><strong>5.10 Minutes.</strong> The Secretary shall record minutes of all Board meetings and of all actions taken by written consent. Minutes shall record the directors present, the actions taken, the vote on each action, and any abstentions or recusals, including those required under Article VIII. Minutes shall be presented for approval at a subsequent meeting.</p>
+    </section>
+
+    <section id="article-6">
+      <h2>Article VI. Officers</h2>
+      <p id="section-6-1"><strong>6.1 Officers.</strong> The officers of the Club shall be a President (who may also be styled the Club Director), a Treasurer, and a Secretary. The Board may appoint additional officers, including a Vice President and one or more Tournament Directors, as it deems appropriate. The offices of President and Treasurer shall not be held by the same person.</p>
+      <p id="section-6-2"><strong>6.2 Election and Term.</strong> Officers shall be elected by the Board at the annual meeting and shall serve a term of one (1) year and until a successor is elected and qualified. Officers may be reelected without limit.</p>
+      <p id="section-6-3"><strong>6.3 Removal, Resignation, and Vacancies.</strong> Any officer may be removed, with or without cause, by a majority vote of the directors then in office. An officer may resign by written notice to the President or Secretary. Vacancies may be filled by the Board at any meeting.</p>
+      <p id="section-6-4"><strong>6.4 President / Club Director.</strong> The President is the principal executive officer, presides at meetings of the Board, manages day-to-day operations and programming, coordinates facility scheduling, supervises Club events, and executes contracts and instruments authorized by the Board.</p>
+      <p id="section-6-5"><strong>6.5 Treasurer.</strong> The Treasurer has custody of and is responsible for all funds and securities of the Club; oversees receipt, deposit, and disbursement of funds; maintains complete and accurate books of account; presents financial reports to the Board at each regular meeting; prepares or arranges preparation of the annual budget; and ensures that all required tax and information returns are timely filed. The Treasurer shall reconcile all Club accounts monthly and shall not be the same person as the President.</p>
+      <p id="section-6-6"><strong>6.6 Secretary.</strong> The Secretary gives notice of meetings, records and maintains minutes, maintains the corporate records required by Article X, maintains the register of directors and officers, and certifies Club records and resolutions as required.</p>
+      <p id="section-6-7"><strong>6.7 Delegation.</strong> In the absence or disability of any officer, the Board may delegate that officer's powers and duties to any other officer or director for the duration of the absence.</p>
+      <p id="section-6-8"><strong>6.8 Compensation.</strong> Officers shall serve without compensation for their service as officers, subject to reimbursement of reasonable expenses. Compensation for services rendered in a separate capacity is subject to Article VIII.</p>
+    </section>
+
+    <section id="article-7">
+      <h2>Article VII. Committees</h2>
+      <p id="section-7-1"><strong>7.1 Board Committees.</strong> The Board may, by resolution adopted by a majority of the directors then in office, designate one or more committees consisting of two or more directors, which committees may exercise the authority of the Board to the extent specified in the resolution. No committee may authorize distributions, elect or remove directors or officers, amend the Articles of Incorporation or these Bylaws, or approve dissolution or sale of substantially all assets.</p>
+      <p id="section-7-2"><strong>7.2 Advisory Committees.</strong> The Board or the President may appoint advisory committees or working groups, which may include persons who are not directors. Advisory committees have no authority to act on behalf of the Club.</p>
+      <p id="section-7-3"><strong>7.3 Committee Procedure.</strong> Committees shall keep minutes of their proceedings and report to the Board. Article V governs committee meetings to the extent applicable.</p>
+    </section>
+
+    <section id="article-8">
+      <h2>Article VIII. Conflicts of interest</h2>
+      <p id="section-8-1"><strong>8.1 Purpose.</strong> This Article is intended to protect the Club's tax-exempt status when it contemplates a transaction or arrangement that might benefit the private interest of a director, officer, or other interested person, or result in an excess benefit transaction under Section 4958 of the Code.</p>
+      <p id="section-8-2"><strong>8.2 Interested Person.</strong> An "interested person" is any director, officer, or member of a committee with delegated Board powers who has a direct or indirect financial interest as defined below, and includes such person's family members and any entity in which such person or family member has a material ownership, investment, or compensation interest.</p>
+      <p id="section-8-3"><strong>8.3 Financial Interest.</strong> A person has a financial interest if the person has, directly or indirectly, through business, investment, or family: (a) an ownership or investment interest in any entity with which the Club has or is negotiating a transaction or arrangement; (b) a compensation arrangement with the Club or with any entity or individual with which the Club has or is negotiating a transaction or arrangement; or (c) a potential ownership, investment, or compensation interest in any entity or individual with which the Club is negotiating a transaction or arrangement. Compensation includes direct and indirect remuneration and gifts or favors that are not insubstantial.</p>
+      <p id="section-8-4"><strong>8.4 Duty to Disclose.</strong> An interested person shall disclose the existence and material facts of the financial interest to the Board or committee considering the proposed transaction, in advance of any discussion or vote.</p>
+      <p id="section-8-5"><strong>8.5 Procedure.</strong></p>
+      <p>(a) After disclosure, the interested person may respond to questions and shall then leave the meeting during the discussion of, and the vote on, the transaction.</p>
+      <p>(b) The remaining disinterested directors shall determine whether the Club can obtain a more advantageous transaction or arrangement, with reasonable efforts, from a person or entity that would not give rise to a conflict of interest.</p>
+      <p>(c) If a more advantageous alternative is not reasonably available, the disinterested directors shall determine by a majority vote whether the transaction is in the Club's best interest, for its own benefit, and fair and reasonable to the Club, and shall make their decision as to whether to enter into the transaction in conformity with that determination.</p>
+      <p>(d) A quorum for purposes of this Section consists of a majority of the disinterested directors then in office. The interested person shall not be counted toward the quorum or the vote.</p>
+      <p id="section-8-6"><strong>8.6 Compensation.</strong> A voting member of the Board or of any committee whose jurisdiction includes compensation matters who receives compensation, directly or indirectly, from the Club for services is precluded from voting on matters pertaining to that person's compensation. Compensation arrangements shall be approved in advance by the disinterested directors, based on data as to comparable compensation for similar services, and shall be documented contemporaneously in the minutes.</p>
+      <p id="section-8-7"><strong>8.7 Records.</strong> The minutes shall record the names of persons who disclosed or were found to have a financial interest, the nature of the interest, any determination as to whether a conflict existed, the names of persons present for discussion and votes, the content of the discussion including any alternatives considered, and a record of the vote.</p>
+      <p id="section-8-8"><strong>8.8 Annual Statements.</strong> Each director, officer, and member of a committee with delegated Board powers shall annually sign a statement affirming that the person has received, read, and understands this Article, agrees to comply with it, and understands that the Club is a charitable organization that must engage primarily in activities furthering its exempt purposes.</p>
+      <p id="section-8-9"><strong>8.9 Prohibited Acts.</strong> The Club shall not make any loan to any director or officer. No director, officer, or interested person shall receive any distribution of the Club's net earnings.</p>
+    </section>
+
+    <section id="article-9">
+      <h2>Article IX. Financial administration</h2>
+      <p id="section-9-1"><strong>9.1 Fiscal Year.</strong> The fiscal year of the Club shall begin on January 1 and end on December 31, unless otherwise fixed by Board resolution.</p>
+      <p id="section-9-2"><strong>9.2 Fees, Dues, and Financial Policies.</strong> The Board shall have exclusive authority to establish, modify, and waive participation fees, tournament entry fees, monthly rates, administrative dues, scholarship and fee-waiver policies, payment-processing terms, refund terms, and related financial policies. Such policies shall be adopted by resolution and maintained as a separate written Financial Policies document, which may be amended by the Board without amendment of these Bylaws.</p>
+      <p id="section-9-3"><strong>9.3 Budget.</strong> The Treasurer shall present a proposed annual operating budget to the Board for approval at or before the annual meeting.</p>
+      <p id="section-9-4"><strong>9.4 Banking.</strong> The Board shall designate the financial institutions in which Club funds are deposited and shall designate authorized signers by resolution. All Club funds shall be deposited in accounts held in the Club's name and shall not be commingled with the personal funds of any director, officer, or participant. Disbursements exceeding an amount fixed by Board resolution shall require approval of two authorized persons.</p>
+      <p id="section-9-5"><strong>9.5 Contracts.</strong> The Board may authorize any officer or agent to enter into contracts or execute instruments on behalf of the Club. Absent specific authorization, no officer, agent, or participant has authority to bind the Club. Facility use agreements, leases, and any contract with a term exceeding one year or obligating the Club above an amount fixed by Board resolution shall require prior Board approval.</p>
+      <p id="section-9-6"><strong>9.6 Annual Financial Review.</strong> The Board shall review the Club's annual financial statements. Once annual gross receipts exceed an amount fixed by Board resolution, the Board shall arrange for an independent review or audit by a person who is not a director, officer, or employee of the Club.</p>
+      <p id="section-9-7"><strong>9.7 Gifts.</strong> The Board may accept or decline any contribution, gift, bequest, or devise on behalf of the Club, and may decline any gift whose terms are inconsistent with the Club's purposes or exempt status.</p>
+    </section>
+
+    <section id="article-10">
+      <h2>Article X. Records, reports, and compliance</h2>
+      <p id="section-10-1"><strong>10.1 Corporate Records.</strong> The Club shall keep, as permanent records: minutes of all Board and committee meetings, records of all actions taken without a meeting, its Articles of Incorporation and all amendments, these Bylaws and all amendments, a list of the names and business addresses of current directors and officers, its most recent annual report filed with the Colorado Secretary of State, appropriate accounting records, and its application for exemption and determination letter.</p>
+      <p id="section-10-2"><strong>10.2 Inspection.</strong> Directors may inspect and copy the Club's records at any reasonable time for a purpose reasonably related to their duties. The Club shall make its application for exemption and its annual information returns available for public inspection to the extent required by federal law.</p>
+      <p id="section-10-3"><strong>10.3 Required Filings.</strong> The Treasurer shall be responsible for the timely filing of the Club's annual federal information return (Form 990, 990-EZ, or 990-N as applicable), the periodic report required by the Colorado Secretary of State, and any charitable solicitation registration or exemption filing required under Colorado law.</p>
+      <p id="section-10-4"><strong>10.4 Document Retention.</strong> The Board shall adopt and periodically review a written document retention and destruction policy. No director, officer, or agent shall destroy or alter any document in anticipation of or during an investigation or litigation.</p>
+      <p id="section-10-5"><strong>10.5 Whistleblower Protection.</strong> No director, officer, agent, volunteer, participant, or Junior Board Representative who in good faith reports a suspected violation of law or of Club policy shall suffer retaliation, harassment, or adverse treatment. Reports may be made to the President or, where the report concerns the President, to any other officer or director. The Board shall adopt a written whistleblower policy consistent with this Section.</p>
+      <p id="section-10-6"><strong>10.6 Electronic Records and Signatures.</strong> The directors agree to conduct the Club's affairs by electronic means within the meaning of the Colorado Uniform Electronic Transactions Act, C.R.S. § 24-71.3-101 <em>et seq.</em> These Bylaws, their amendments, and the other records described in Section 10.1 may be kept in electronic form, and the official copy of these Bylaws is the electronic copy the Secretary maintains. Any signature required by these Bylaws, including on the adoption of these Bylaws, the Certificate of the Secretary, minutes, and written consents under Section 5.9, may be given as an electronic signature, which has the same effect as a handwritten signature. The Secretary shall provide printed copies when a bank, government agency, or other third party requires them.</p>
+    </section>
+
+    <section id="article-11">
+      <h2>Article XI. Indemnification and insurance</h2>
+      <p id="section-11-1"><strong>11.1 Indemnification.</strong> The Club shall indemnify its directors and officers, and may indemnify its employees, agents, volunteers, and Junior Board Representatives, against liability and reasonable expenses incurred in any proceeding to which the person is a party by reason of serving in that capacity, to the fullest extent permitted by the Colorado Revised Nonprofit Corporation Act.</p>
+      <p id="section-11-2"><strong>11.2 Advancement of Expenses.</strong> The Club may advance reasonable expenses incurred in defending a proceeding, upon receipt of a written affirmation of good faith belief that the standard of conduct has been met and a written undertaking to repay the advance if it is ultimately determined that the person is not entitled to indemnification.</p>
+      <p id="section-11-3"><strong>11.3 Limitations.</strong> No indemnification shall be made in connection with any proceeding in which the person is adjudged liable on the basis of receiving an improper personal benefit, nor where indemnification would be inconsistent with Section 501(c)(3) of the Code or would constitute an excess benefit transaction.</p>
+      <p id="section-11-4"><strong>11.4 Insurance.</strong> The Board may purchase and maintain directors and officers liability insurance, general liability insurance, and any other insurance it deems appropriate, including any coverage required by a facility use agreement.</p>
+    </section>
+
+    <section id="article-12">
+      <h2>Article XII. Amendments</h2>
+      <p id="section-12-1"><strong>12.1 Amendment.</strong> These Bylaws may be amended, restated, or repealed by the affirmative vote of a majority of the directors then in office at any regular or special meeting, provided that written notice of the proposed amendment, including its text, is given to each director not less than seven (7) days before the meeting.</p>
+      <p id="section-12-2"><strong>12.2 Limitation.</strong> No amendment shall be adopted that would be inconsistent with the Articles of Incorporation, with the requirements for exemption under Section 501(c)(3) of the Code, or with applicable Colorado law. In the event of conflict, the Articles of Incorporation and applicable law control, and these Bylaws shall be deemed amended to the extent necessary to conform.</p>
+    </section>
+
+    <section id="article-13">
+      <h2>Article XIII. Dissolution</h2>
+      <p id="section-13-1"><strong>13.1 Dissolution.</strong> Upon the dissolution of the Club, the Board shall, after paying or making provision for payment of all liabilities of the Club, dispose of all remaining assets exclusively for the purposes of the Club, by distribution to one or more organizations then qualifying as exempt under Section 501(c)(3) of the Code, or to a federal, state, or local government for a public purpose. Any assets not so disposed of shall be disposed of by a court of competent jurisdiction in the county in which the principal office of the Club is located, exclusively for such purposes or to such organizations as the court shall determine, which are organized and operated exclusively for such purposes. This Section restates the dissolution provision of the Articles of Incorporation, which controls in the event of conflict.</p>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <address>Larimer County Chess Club, 500 Mathews St., Fort Collins, Colorado 80524</address>
+    <p>Call or text <a href="tel:+19702867339">(970)&nbsp;286&#8209;7339</a></p>
+    <p><a href="https://new.uschess.org/club-search-and-affiliate-directory?display_name=larimer" target="_blank" rel="noopener">US Chess affiliate A4003249<span class="visually-hidden"> (opens in a new tab)</span></a></p>
+    <p><a href="/minutes/">Board minutes</a></p>
+    <p><a href="/privacy/">Privacy</a></p>
+    <p>© 2026 Larimer County Chess Club</p>
+  </footer>
+</body>
+</html>
