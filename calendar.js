@@ -10,18 +10,24 @@ const fmt = (opts) => new Intl.DateTimeFormat("en-US", { ...tz, ...opts });
 // first paint, instead of lengthening the task that paints it.
 const lazy = (opts) => {
   let made;
-  const f = () => (made ??= fmt(opts));
-  return { format: (d) => f().format(d), formatRangeToParts: (a, b) => f().formatRangeToParts(a, b) };
+  return { format: (d) => (made ??= fmt(opts)).format(d) };
 };
 const month = lazy({ month: "short" });
 const monthHeading = lazy({ month: "long", year: "numeric" });
 const day = lazy({ day: "numeric" });
 const year = lazy({ year: "numeric" });
 const weekday = lazy({ weekday: "long" });
-const timeRange = lazy({ hour: "numeric", minute: "2-digit" });
+const time = lazy({ hour: "numeric", minute: "2-digit" });
 const longDate = lazy({ weekday: "long", month: "long", day: "numeric", year: "numeric" });
-const monthDay = lazy({ month: "long", day: "numeric", year: "numeric" });
 const EVENTS_PAGE = "https://larimerchess.org/events/";
+
+function displayDates(event) {
+  const start = new Date(event.start);
+  const scheduledEnd = new Date(event.end);
+  // Midnight is the boundary after the last occupied day.
+  const end = scheduledEnd > start ? new Date(scheduledEnd - 1) : scheduledEnd;
+  return { start, end, multipleDays: longDate.format(start) !== longDate.format(end) };
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -106,25 +112,17 @@ function external(a, href) {
   return a;
 }
 
-// "Saturday · 10:00 AM – 1:00 PM", read as "10:00 AM to 1:00 PM".
-function whenText(event, start, end) {
+// Chess events can run long, so display their start time and, when needed, their end day.
+function whenText(event, { start, end, multipleDays }) {
   const when = el("p", "event-meta");
   if (event.allDay) {
-    when.append(shown(weekday.format(start)), spoken("All day"));
-  } else if (longDate.format(start) !== longDate.format(end)) {
-    // formatRange would add numeric dates to both ends.
-    when.append(`${weekday.format(start)} ${timeRange.format(start)} `, shown("–"), spoken(" to "),
-      ` ${weekday.format(end)} ${timeRange.format(end)}`);
+    const days = multipleDays ? `${weekday.format(start)}–${weekday.format(end)}` : weekday.format(start);
+    when.append(shown(days), spoken("All day"));
+  } else if (multipleDays) {
+    when.append(`${weekday.format(start)} ${time.format(start)} `, shown("–"), spoken(" to "),
+      ` ${weekday.format(end)}`);
   } else {
-    when.append(shown(`${weekday.format(start)} · `));
-    for (const part of timeRange.formatRangeToParts(start, end)) {
-      const dash = part.source === "shared" && part.type === "literal" && part.value.match(/^(\s*)([–-])(\s*)$/);
-      if (dash) {
-        when.append(dash[1], shown(dash[2]), spoken(" to "), dash[3]);
-      } else {
-        when.append(part.value);
-      }
-    }
+    when.append(shown(`${weekday.format(start)} · `), time.format(start));
   }
   return when;
 }
@@ -230,10 +228,8 @@ function detailsDialog() {
   return dialog;
 }
 
-function showDetails(event, button) {
-  const start = new Date(event.start);
-  // An all-day event ends at midnight after its last day.
-  const end = new Date(event.allDay ? new Date(event.end) - 1 : event.end);
+function showDetails(event, button, dates) {
+  const { start, end, multipleDays } = dates;
   const box = detailsDialog();
   const content = el("div", "event-dialog-body");
 
@@ -243,11 +239,11 @@ function showDetails(event, button) {
   // showModal focuses it, so screen readers start at the top of the details rather than on a button.
   title.autofocus = true;
   const date = el("p", "event-dialog-date", longDate.format(start));
-  if (monthDay.format(start) !== monthDay.format(end)) {
+  if (multipleDays) {
     date.append(shown(" – "), spoken(" to "), longDate.format(end));
   }
   content.append(title, date);
-  if (!event.allDay) content.append(whenText(event, start, end));
+  if (!event.allDay) content.append(whenText(event, dates));
   const registerTop = registerLink(event, "button event-register", { note: true });
   if (registerTop) content.append(registerTop);
 
@@ -286,9 +282,30 @@ function showDetails(event, button) {
   box.showModal();
 }
 
+function dateBadge({ start, end, multipleDays }) {
+  const date = el("div", multipleDays ? "event-date event-date-range" : "event-date");
+  // The heading already says the date.
+  date.setAttribute("aria-hidden", "true");
+  const sameYear = year.format(start) === year.format(end);
+  if (multipleDays && (!sameYear || month.format(start) !== month.format(end))) {
+    const endpoint = (value) => `${month.format(value)} ${day.format(value)}${sameYear ? "" : ` ${year.format(value)}`}`;
+    date.append(
+      el("span", "event-date-endpoint", `${endpoint(start)}–`),
+      el("span", "event-date-endpoint", endpoint(end)),
+    );
+  } else {
+    date.append(
+      el("span", "event-month", month.format(start)),
+      el("span", "event-day", multipleDays ? `${day.format(start)}–${day.format(end)}` : day.format(start)),
+    );
+  }
+  if (sameYear) date.append(el("span", "event-year", year.format(start)));
+  return date;
+}
+
 function renderEvent(event) {
-  const start = new Date(event.start);
-  const end = new Date(event.end);
+  const dates = displayDates(event);
+  const { start, end, multipleDays } = dates;
   const item = el("li", "event");
   item.dataset.tags = ["all", ...(event.tags || [])].join(" ");
   const club = (event.tags || []).includes("club");
@@ -304,8 +321,8 @@ function renderEvent(event) {
   open.setAttribute("aria-haspopup", "dialog");
   open.setAttribute("aria-expanded", "false");
   if (club) open.append(spoken(", club event"));
-  open.append(spoken(`, ${longDate.format(start)}`));
-  open.addEventListener("click", () => showDetails(event, open));
+  open.append(spoken(`, ${longDate.format(start)}${multipleDays ? ` to ${longDate.format(end)}` : ""}`));
+  open.addEventListener("click", () => showDetails(event, open, dates));
   heading.append(open);
   if (club) {
     // The heading already says it.
@@ -313,23 +330,14 @@ function renderEvent(event) {
     label.setAttribute("aria-hidden", "true");
     body.append(label);
   }
-  body.append(heading, whenText(event, start, end));
+  body.append(heading, whenText(event, dates));
   if (event.location) body.append(el("p", "event-meta", event.location.split(",")[0]));
   const by = organizerLine(event);
   if (by) body.append(by);
   const register = registerLink(event, "button event-card-register", { note: true });
   if (register) body.append(register);
 
-  // The heading already says the date.
-  const date = el("div", "event-date");
-  date.setAttribute("aria-hidden", "true");
-  date.append(
-    el("span", "event-month", month.format(start)),
-    el("span", "event-day", day.format(start)),
-    el("span", "event-year", year.format(start)),
-  );
-
-  item.append(body, date);
+  item.append(body, dateBadge(dates));
   return item;
 }
 
@@ -557,7 +565,7 @@ function nextUp(events, now) {
   const monday = club.find((e) => !e.tags.includes("tournament"));
   const saturday = club.find((e) => e.tags.includes("tournament") && !e.tags.includes("invitational"));
   const name = (e) => e.title.replace(CLUB, "").trim();
-  const when = (e) => `${longDate.format(new Date(e.start))}, ${timeRange.format(new Date(e.start))}`
+  const when = (e) => `${longDate.format(new Date(e.start))}, ${time.format(new Date(e.start))}`
     + (e.place?.name ? ` at ${e.place.name}` : "");
   const fill = (id, card) => {
     const link = document.getElementById(id);

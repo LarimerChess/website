@@ -179,6 +179,97 @@ if (described >= 0) {
     ? pass("the corner × closes the details") : fail("the corner × didn't close the details");
 }
 
+// Keep date-range coverage independent of which tournaments happen to be upcoming.
+const dateCases = [
+  { title: "Single day", start: "2027-01-09", end: "2027-01-10", badge: ["Jan", "9", "2027"],
+    weekdays: "Saturday", spoken: "Saturday, January 9, 2027" },
+  { title: "Tournament weekend", start: "2027-01-16", end: "2027-01-18", badge: ["Jan", "16–17", "2027"],
+    weekdays: "Saturday–Sunday", spoken: "Saturday, January 16, 2027 to Sunday, January 17, 2027" },
+  { title: "Across months", start: "2027-01-30", end: "2027-02-02", badge: ["Jan 30–", "Feb 1", "2027"],
+    weekdays: "Saturday–Monday", spoken: "Saturday, January 30, 2027 to Monday, February 1, 2027" },
+  { title: "Across years", start: "2027-12-31", end: "2028-01-02", badge: ["Dec 31 2027–", "Jan 1 2028"],
+    weekdays: "Friday–Saturday", spoken: "Friday, December 31, 2027 to Saturday, January 1, 2028" },
+  { title: "Timed single day", start: "2028-01-08", end: "2028-01-08", timed: true, badge: ["Jan", "8", "2028"],
+    weekdays: "Saturday · 10:00 AM", spoken: "Saturday, January 8, 2028" },
+  { title: "Timed weekend", start: "2028-01-15", end: "2028-01-16", timed: true, badge: ["Jan", "15–16", "2028"],
+    weekdays: "Saturday 10:00 AM – Sunday", spoken: "Saturday, January 15, 2028 to Sunday, January 16, 2028" },
+  { title: "Timed event ending at midnight", start: "2028-01-20", end: "2028-01-21", timed: true, endHour: "00",
+    badge: ["Jan", "20", "2028"], weekdays: "Thursday · 10:00 AM", spoken: "Thursday, January 20, 2028" },
+];
+const datePage = await browser.newPage();
+await datePage.emulateTimezone("Pacific/Honolulu");
+await datePage.evaluateOnNewDocument(() => {
+  const RealDate = Date;
+  const now = RealDate.parse("2027-01-01T00:00:00Z");
+  window.Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  };
+});
+await datePage.setRequestInterception(true);
+datePage.on("request", (request) => {
+  if (new URL(request.url()).pathname === "/events.json") {
+    const body = JSON.stringify(dateCases.map(({ title, start, end, timed, endHour = timed ? "15" : "00" }) => ({
+      title, start: `${start}T${timed ? "10" : "00"}:00:00-07:00`, end: `${end}T${endHour}:00:00-07:00`, allDay: !timed,
+    })));
+    return request.respond({ contentType: "application/json", body });
+  }
+  return outside(request) ? request.abort() : request.continue();
+});
+await datePage.goto(base + "/events/", { waitUntil: "networkidle0" });
+await datePage.waitForSelector(".event-open");
+const dateCards = await datePage.$$(".event");
+dateCards.length === dateCases.length ? pass("all date-range fixtures render")
+  : fail(`rendered ${dateCards.length} of ${dateCases.length} date-range fixtures`);
+for (const [index, { title, badge, weekdays, spoken }] of dateCases.entries()) {
+  const card = dateCards[index];
+  if (!card) continue;
+  const actual = await card.evaluate((node) => {
+    const meta = node.querySelector(".event-meta").cloneNode(true);
+    meta.querySelectorAll(".visually-hidden").forEach((part) => part.remove());
+    return {
+      title: node.querySelector(".event-open").firstChild.textContent,
+      badge: Array.from(node.querySelector(".event-date").children, (part) => part.textContent.trim()),
+      weekdays: meta.textContent.replace(/\s+/g, " ").trim(),
+      spoken: node.querySelector(".event-open .visually-hidden").textContent,
+    };
+  });
+  actual.title === title && JSON.stringify(actual.badge) === JSON.stringify(badge)
+    && actual.weekdays === weekdays && actual.spoken === `, ${spoken}`
+    ? pass(`${title} card shows and announces the inclusive date range`)
+    : fail(`${title} card date: ${JSON.stringify(actual)}`);
+}
+for (const [title, googleDates, icsStart, icsEnd] of [
+  ["Tournament weekend", "20270116/20270118", "DTSTART;VALUE=DATE:20270116", "DTEND;VALUE=DATE:20270118"],
+  ["Timed single day", "20280108T170000Z/20280108T220000Z", "DTSTART:20280108T170000Z", "DTEND:20280108T220000Z"],
+  ["Timed weekend", "20280115T170000Z/20280116T220000Z", "DTSTART:20280115T170000Z", "DTEND:20280116T220000Z"],
+  ["Timed event ending at midnight", "20280120T170000Z/20280121T070000Z", "DTSTART:20280120T170000Z", "DTEND:20280121T070000Z"],
+]) {
+  const fixture = dateCases.find((item) => item.title === title);
+  const actual = await datePage.evaluate((title) => {
+    const button = [...document.querySelectorAll(".event-open")].find((item) => item.firstChild.textContent === title);
+    button.click();
+    const dialog = document.querySelector(".event-dialog");
+    const date = dialog.querySelector(".event-dialog-date").cloneNode(true);
+    date.querySelector('[aria-hidden="true"]')?.remove();
+    const meta = dialog.querySelector(".event-meta")?.cloneNode(true);
+    meta?.querySelectorAll(".visually-hidden").forEach((part) => part.remove());
+    const [google, ics] = dialog.querySelectorAll(".event-add a");
+    dialog.close();
+    return {
+      date: date.textContent,
+      time: meta?.textContent.replace(/\s+/g, " ").trim(),
+      google: new URL(google.href).searchParams.get("dates"),
+      ics: decodeURIComponent(ics.href.slice(ics.href.indexOf(",") + 1)).split("\r\n"),
+    };
+  }, title);
+  actual.date === fixture.spoken && actual.time === (fixture.timed ? fixture.weekdays : undefined)
+    && actual.google === googleDates && actual.ics.includes(icsStart) && actual.ics.includes(icsEnd)
+    ? pass(`${title} details show the calendar days and exports preserve the original timestamps`)
+    : fail(`${title} details or export dates: ${JSON.stringify(actual)}`);
+}
+await datePage.close();
+
 // The data is in the HTML, so it is read from the page as served, before any script runs.
 async function eventData(path) {
   const served = await (await fetch(base + path)).text();
