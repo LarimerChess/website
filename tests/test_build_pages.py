@@ -156,6 +156,26 @@ class Description(unittest.TestCase):
         self.assertEqual(bp.cost(CLASSIC), "$15 entry, free for players under 18.")
 
 
+class SwissPairingNotice(unittest.TestCase):
+    PRICES = {"fees": {"round": 0.5, "arena": 3}}
+
+    def test_swiss_tournaments_and_club_nights_disclose_pairing_in_details_and_registration(self):
+        for tags in (CLASSIC["tags"], ["club", "rated", "weekly"]):
+            with self.subTest(tags=tags):
+                page = bp.series_page([{**CLASSIC, "tags": tags, "pairing": "swiss"}], self.PRICES)
+                for section in ("details", "register"):
+                    body = page.split(f'<section id="{section}">')[1].split("</section>")[0]
+                    self.assertIn("Round one normally uses accelerated pairings within rating groups", body)
+                    self.assertIn("Standard Swiss pairings begin in round two", body)
+                    self.assertIn("The tournament director may use standard Swiss from round one", body)
+
+    def test_other_formats_do_not_disclose_swiss_pairing(self):
+        for pairing in ("", "quad", "arena"):
+            with self.subTest(pairing=pairing):
+                page = bp.series_page([{**CLASSIC, "pairing": pairing}], self.PRICES)
+                self.assertNotIn("accelerated pairings", page)
+
+
 class Invitational(unittest.TestCase):
     def test_legacy_capacity_does_not_limit_registration_choices(self):
         page = bp.register_html([{**CLASSIC, "capacity": 50},

@@ -14,6 +14,8 @@ const runRound = document.querySelector(".run-round");
 const runTitle = document.querySelector(".run-round-title");
 const runCheckin = document.querySelector(".run-checkin");
 const runCheckinHint = document.querySelector(".run-checkin-hint");
+const runAcceleration = document.querySelector(".run-acceleration");
+const runAccelerated = document.getElementById("run-accelerated");
 const runAttendance = document.querySelector(".run-attendance-all");
 const runSectionsEdit = document.querySelector(".run-sections-edit");
 const runPairings = document.querySelector(".run-pairings");
@@ -41,6 +43,11 @@ let workNumber = 1;
 let workParts = [];
 let previousSection = "";
 let withdrawalSaving = false;
+let accelerationKey = "";
+let accelerateFirstRound = true;
+
+const canAccelerate = (s) => s.format === "swiss" && !s.extra;
+runAccelerated.addEventListener("change", () => { accelerateFirstRound = runAccelerated.checked; });
 
 const hasRound = (r) => Boolean(r && (r.games.length || r.byes.length));
 const sectionPosted = (number, key) => {
@@ -175,6 +182,10 @@ let runRequest = 0;
 async function loadRun() {
   const request = ++runRequest;
   const key = choice.value;
+  if (accelerationKey !== key) {
+    accelerationKey = key;
+    accelerateFirstRound = true;
+  }
   if (!key) {
     current = draft = null;
     return;
@@ -314,6 +325,9 @@ function renderCheckin(t, parts, next) {
   runTitle.textContent = `Round ${next}: check in`;
   runCheckin.hidden = false;
   runPairings.hidden = true;
+  runAcceleration.hidden = !active.some(canAccelerate);
+  runAccelerated.disabled = next !== 1;
+  runAccelerated.checked = next === 1 && accelerateFirstRound;
   // A round robin's pairings come from its table, so a player not here loses that game by forfeit.
   runCheckinHint.textContent = active.some(Pairing.roundRobin)
     ? "Everyone starts as Present; change anyone who isn't here. A round robin's table fixes its pairings, so a player not here loses that round's game by forfeit."
@@ -1382,6 +1396,7 @@ async function checkIn(number) {
 
 document.querySelector(".run-pair").addEventListener("click", async () => {
   const number = workNumber;
+  const accelerated = number === 1 && accelerateFirstRound;
   if (![...runAttendance.querySelectorAll(".run-this-round")].some((s) => s.value === "play" || s.value === "half")) {
     return void refuse("Nobody is present to pair.", runStatus);
   }
@@ -1392,6 +1407,7 @@ document.querySelector(".run-pair").addEventListener("click", async () => {
   const engine = forEngine(current);
   engine.rounds = engine.rounds.slice(0, number - 1);
   const sections = Pairing.pairSections(engine, (s) => ({
+    accelerated: accelerated && canAccelerate(s),
     halfByes: chose(s, "half"),
     zeroByes: chose(s, "zero"),
     absent: chose(s, "absent"),

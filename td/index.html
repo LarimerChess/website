@@ -834,6 +834,10 @@ section.td-table td { white-space: nowrap; }
                 <button class="button" type="submit">Save the sections</button>
               </form>
             </details>
+            <p class="run-acceleration" hidden>
+              <label><input id="run-accelerated" type="checkbox" aria-describedby="run-accelerated-hint"> Accelerated pairings</label>
+              <span id="run-accelerated-hint" class="register-hint">Round 1 only. Standard Swiss resumes in round 2.</span>
+            </p>
             <p><button class="button run-pair" type="button">Pair the round</button> <button class="button button-secondary run-by-hand" type="button">Pair by hand</button></p>
           </div>
           <div class="run-pairings" hidden>
@@ -1171,9 +1175,9 @@ section.td-table td { white-space: nowrap; }
   <script src="../live.js?v=d1a40ee2c6" defer></script>
   <script src="../td.js?v=8827a1973b" defer></script>
   <script src="../td-contacts.js?v=767ef2a766" defer></script>
-  <script src="../pairing.js?v=8c5d7cc88e" defer></script>
+  <script src="../pairing.js?v=f0bfb41092" defer></script>
   <script src="../ratingreport.js?v=0736759bc2" defer></script>
-  <script src="../td-run.js?v=09899d7183" defer></script>
+  <script src="../td-run.js?v=d7104b42d2" defer></script>
   <script src="../arena.js?v=86644ed875" defer></script>
   <script src="../td-arena.js?v=6e3207941e" defer></script>
 </body>

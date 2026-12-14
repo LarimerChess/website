@@ -11,8 +11,9 @@
 //     byes: the rounds players have no game in; kind is bye (1 point), half (0.5), zero, or unplayed (0)
 //     out: withdrawn or expelled before this round, and in every later round
 //
-// pairRound(tournament, { halfByes, zeroByes, absent, out, coin, extra }) returns { games: [{ board, white, black }], byes, notes }
-// for the next round. coin, for round one: "white" if the higher-rated player on board one has white; extra, for
+// pairRound(tournament, { halfByes, zeroByes, absent, out, coin, accelerated, extra }) returns { games: [{ board, white, black }], byes, notes }
+// for the next round. coin, for round one: "white" if the higher-rated player on board one has white;
+// accelerated splits round one's available players into two rating groups before pairing; extra, for
 // an extra rated games section, whose odd player has the round unplayed rather than a full-point bye.
 //
 // A tournament with sections also has sections: [{ name, under }] and each player's section;
@@ -456,11 +457,16 @@
   }
 
   /** 28J: round one. Upper half against lower half by rating, colors alternating down from the coin. */
-  function firstRound(players, coin) {
+  function firstRound(players, coin, accelerated) {
     const sorted = [...players].sort(byRank);
-    const half = sorted.length / 2;
-    return sorted.slice(0, half).map((p, i) => {
-      const q = sorted[half + i];
+    // Use two even groups as close in size as possible, with any extra pair in the upper group.
+    const upperSize = 2 * Math.ceil(sorted.length / 4);
+    const groups = accelerated && sorted.length >= 4 ? [sorted.slice(0, upperSize), sorted.slice(upperSize)] : [sorted];
+    const pairs = groups.flatMap((group) => {
+      const half = group.length / 2;
+      return group.slice(0, half).map((p, i) => [p, group[half + i]]);
+    });
+    return pairs.map(([p, q], i) => {
       const higherWhite = (i % 2 === 0) === (coin !== "black");
       return higherWhite ? [p, q] : [q, p];
     });
@@ -495,7 +501,8 @@
       }
     }
     const firstGames = tournament.rounds.every((r) => !r.games.length);
-    let pairs = firstGames ? firstRound(playing, options.coin) : pairGroups(playing);
+    const accelerated = options.accelerated === true && !options.extra && tournament.rounds.length === 0;
+    let pairs = firstGames ? firstRound(playing, options.coin, accelerated) : pairGroups(playing);
     if (!pairs) {
       notes.push("These players can't all be paired without someone meeting an opponent twice; the TD pairs this round by hand.");
       pairs = [];
@@ -945,7 +952,8 @@
     let board = 0;
     return sections(t).filter((s) => s.players.length && playsIn(s, number) && (!names || names.includes(s.name))).map((s) => {
       const own = typeof options === "function" ? options(s) : options;
-      const result = roundRobin(s) ? pairRoundRobin(s, number - s.first + 1, own) : pairRound(s, { ...own, extra: s.extra });
+      const result = roundRobin(s) ? pairRoundRobin(s, number - s.first + 1, own)
+        : pairRound(s, { ...own, accelerated: number === 1 && own?.accelerated, extra: s.extra });
       const offset = s.key ? 0 : board;
       board += result.games.length;
       return { section: s.key, name: s.name, format: s.format, ...result, games: result.games.map((g) => ({ ...g, board: g.board + offset })) };

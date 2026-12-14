@@ -441,8 +441,8 @@ await runPage.waitForFunction(() => document.querySelector(".run-round-title").t
 const postedRound = runCalls.find((c) => c.action === "round") || {};
 const postedGames = JSON.parse(postedRound.games || "[]");
 postedGames.length === 2 && postedRound.post === "yes"
-  && JSON.stringify(postedGames.map((g) => [g.white, g.black])) === JSON.stringify([["11111111", "33333333"], ["44444444", "22222222"]])
-  ? pass("TD desk starts a tournament and posts round one by rule 28J") : fail(`TD desk round one: ${JSON.stringify(postedRound)}`);
+  && JSON.stringify(postedGames.map((g) => [g.white, g.black])) === JSON.stringify([["11111111", "22222222"], ["44444444", "33333333"]])
+  ? pass("TD desk starts a tournament and posts accelerated round one") : fail(`TD desk round one: ${JSON.stringify(postedRound)}`);
 await runPage.select(".run-games tbody tr:first-child select", "1-0");
 await runPage.waitForFunction(() => document.querySelector(".run-standings tbody tr td:nth-child(2)")?.textContent === "Ann");
 pass("TD desk enters a result and updates the standings");

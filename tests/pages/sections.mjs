@@ -454,7 +454,7 @@ const sectionGames = JSON.parse(firstRound.games || "[]").map((g) => [g.section,
 const sectionByes = JSON.parse(firstRound.byes || "[]");
 // Open: Ann, Ben, Cal, Dee, and Fay playing up, the lowest rated, with the bye (28L2); Under 1400: Eve and Gus.
 JSON.stringify(review) === JSON.stringify(["Open", "Under 1400"])
-  && JSON.stringify(sectionGames) === JSON.stringify([["Open", 1, "11111111", "33333333"], ["Open", 2, "44444444", "22222222"],
+  && JSON.stringify(sectionGames) === JSON.stringify([["Open", 1, "11111111", "22222222"], ["Open", 2, "44444444", "33333333"],
     ["Under 1400", 1, "55555555", "77777777"]])
   && JSON.stringify(sectionByes) === JSON.stringify([{ id: "66666666", points: 1, kind: "bye", section: "Open" }])
   ? pass("TD desk pairs round one in each section on its own, boards numbered within each")

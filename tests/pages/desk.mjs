@@ -108,6 +108,16 @@ await editPage.waitForSelector(".run-start:not([hidden])");
 await editPage.type("#run-rounds", "3");
 await press(editPage, ".run-start button[type=submit]");
 await editPage.waitForFunction(() => document.querySelectorAll(".run-attendance tbody tr").length === 4);
+await editPage.waitForSelector("#run-accelerated:checked:enabled", { visible: true });
+await press(editPage, ".run-pair");
+await editPage.waitForSelector(".run-pairings:not([hidden])");
+const accelerated = await draftShown(editPage);
+JSON.stringify(accelerated.games) === JSON.stringify([["1", "11111111", "22222222", ""], ["2", "44444444", "33333333", ""]])
+  ? pass("Round one defaults to accelerated Swiss with alternating colors")
+  : fail(`Accelerated draft: ${JSON.stringify(accelerated)}`);
+await press(editPage, ".run-repair");
+await editPage.waitForSelector("#run-accelerated", { visible: true });
+await press(editPage, "#run-accelerated");
 await press(editPage, ".run-pair");
 await editPage.waitForSelector(".run-pairings:not([hidden])");
 await press(editPage, ".run-games tbody tr:nth-child(1) .td-buttons button:nth-child(1)");
@@ -226,6 +236,7 @@ checkinByeDesk.held.players[3].zeroByes = [3];
 const checkinByePage = await mocked("/td/ checking in byes asked for", checkinByeDesk.answer);
 await signIn(checkinByePage);
 await checkinByePage.waitForFunction(() => document.querySelector(".run-round-title").textContent === "Round 2: check in");
+await checkinByePage.waitForSelector("#run-accelerated:disabled:not(:checked)", { visible: true });
 const checkinByes = await checkinByePage.evaluate(() => {
   document.activeElement?.blur();
   return { head: [...document.querySelectorAll(".run-attendance th")].map((th) => th.textContent),

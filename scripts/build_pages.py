@@ -55,6 +55,10 @@ LISTINGS = {
     "scholastic/": lambda e: "youth" in e["tags"],
 }
 LABEL = re.compile(r"^(?:Cost(?: for [^:]+)?|Time control):")
+SWISS_PAIRING_NOTICE = (
+    "Round one normally uses accelerated pairings within rating groups to reduce large rating gaps. "
+    "Standard Swiss pairings begin in round two. The tournament director may use standard Swiss from round one."
+)
 ROUND_TIME = re.compile(r"^\s*[•*-]\s+Round (\d+): (\d{1,2}:\d\d [AP]M)", re.M)
 LINK = re.compile(r"https?://[^\s<>\"]*[^\s<>\".,;:!?)]|[\w.+-]+@[\w-]+\.[\w.-]*\w")
 STREET_ABBREVIATIONS = {"St", "Ave", "Rd", "Dr", "Blvd", "Ln", "Ct", "Pl", "Pkwy"}
@@ -343,6 +347,12 @@ def byes_html(events):
                    for month, boxes in months.items())
 
 
+def swiss_pairing_notice(event):
+    if event.get("pairing") == "swiss":
+        return f'\n      <p>{SWISS_PAIRING_NOTICE}</p>'
+    return ""
+
+
 def register_html(events, prices):
     """The Register form and entry list, which register.js brings to life; one choice or a menu of them."""
     name = events[0]["page"].strip("/").split("/")[-1]
@@ -362,7 +372,7 @@ def register_html(events, prices):
     for_column = "" if tournament else '<th scope="col">For</th>'
     invitational = "invitational" in events[0]["tags"]
     return f"""<section id="register">
-      <h2>Register</h2>
+      <h2>Register</h2>{swiss_pairing_notice(events[0])}
       <p class="register-invitational"{"" if invitational else " hidden"}>This is an invitational: registration is closed, and the tournament director registers the players. The entries below are public.</p>
       <p class="register-closed" hidden>Online registration isn't open yet. To register, email <a href="mailto:president@larimerchess.org">president@larimerchess.org</a>.</p>
       <noscript><p>Online registration needs JavaScript. To register, email <a href="mailto:president@larimerchess.org">president@larimerchess.org</a>.</p></noscript>
@@ -447,7 +457,7 @@ def series_page(events, prices):
 
     <section id="details">
       <h2>Details</h2>
-      {description_html(e["description"])}
+      {description_html(e["description"])}{swiss_pairing_notice(e)}
     </section>
 
     {register}{past}<section id="where">

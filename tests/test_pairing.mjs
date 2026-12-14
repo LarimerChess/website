@@ -72,6 +72,41 @@ test("28J: round one pairs the upper half against the lower half, colors alterna
   assert.deepEqual(byes, []);
 });
 
+test("accelerated round one pairs each rating group by halves and alternates colors across groups", () => {
+  const players = [2000, 1900, 1800, 1700, 1600, 1500, 1400, 1300, 1200].map((rating) => ({ id: String(rating), rating }));
+  const t = { players: [...players].reverse(), rounds: [] };
+  const options = { coin: "black", halfByes: ["1800"], zeroByes: ["1700"] };
+  const { games, byes } = Pairing.pairRound(t, { ...options, accelerated: true });
+  assert.deepEqual(asRatings(t, games), [[1600, 2000], [1900, 1500], [1300, 1400]]);
+  assert.deepEqual(games.map((g) => g.board), [1, 2, 3]);
+  assert.deepEqual(byes, Pairing.pairRound(t, options).byes);
+  assert.deepEqual(byes.find((b) => b.kind === "bye"), { id: "1200", points: 1, kind: "bye" });
+
+  const even = { players: players.slice(0, 8), rounds: [] };
+  const balanced = Pairing.pairRound(even, { coin: "white", accelerated: true });
+  assert.deepEqual(asRatings(even, balanced.games), [[2000, 1800], [1700, 1900], [1600, 1400], [1300, 1500]]);
+  const small = { players: players.slice(0, 2), rounds: [] };
+  assert.deepEqual(Pairing.pairRound(small, { coin: "black", accelerated: true }), Pairing.pairRound(small, { coin: "black" }));
+});
+
+test("acceleration is limited to the tournament's first round", () => {
+  const players = [2000, 1900, 1800, 1700, 1600, 1500].map((rating) => ({ id: String(rating), rating, section: "Open" }));
+  const t = { players, rounds: [], sections: [{ name: "Open" }] };
+  const accelerated = { coin: "white", accelerated: true };
+  const standard = { coin: "white" };
+  const [first] = Pairing.pairSections(t, accelerated);
+  assert.deepEqual(Pairing.pairRound(t, { ...accelerated, extra: true }), Pairing.pairRound(t, { ...standard, extra: true }));
+  assert.notDeepEqual(first.games, Pairing.pairSections(t, standard)[0].games);
+
+  const rounds = [{ games: first.games.map((g) => ({ ...g, result: "1-0" })), byes: [] }];
+  const played = { ...t, rounds };
+  assert.deepEqual(Pairing.pairRound(played, accelerated), Pairing.pairRound(played, standard));
+  const byeOnly = { ...t, rounds: [{ games: [], byes: [{ id: "1500", points: 0, kind: "zero" }] }] };
+  assert.deepEqual(Pairing.pairRound(byeOnly, accelerated), Pairing.pairRound(byeOnly, standard));
+  const lateSection = { ...byeOnly, sections: [{ name: "Open", first: 2 }] };
+  assert.deepEqual(Pairing.pairSections(lateSection, accelerated), Pairing.pairSections(lateSection, standard));
+});
+
 test("28L2: an odd field gives the lowest-rated rated player the bye, never an unrated one", () => {
   const players = [{ id: "a", rating: 1800 }, { id: "b", rating: 1500 }, { id: "c", rating: 1200 }, { id: "new", rating: null }]
     .map((p) => ({ ...p, name: p.id }));
