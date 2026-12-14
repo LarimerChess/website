@@ -165,9 +165,9 @@ class SwissPairingNotice(unittest.TestCase):
                 page = bp.series_page([{**CLASSIC, "tags": tags, "pairing": "swiss"}], self.PRICES)
                 for section in ("details", "register"):
                     body = page.split(f'<section id="{section}">')[1].split("</section>")[0]
-                    self.assertIn("Round one normally uses accelerated pairings within rating groups", body)
-                    self.assertIn("Standard Swiss pairings begin in round two", body)
-                    self.assertIn("The tournament director may use standard Swiss from round one", body)
+                    self.assertIn("single-section events normally use accelerated pairings within rating groups", body)
+                    self.assertIn("Events with multiple sections normally use standard Swiss pairings", body)
+                    self.assertIn("All later rounds use standard Swiss pairings", body)
 
     def test_other_formats_do_not_disclose_swiss_pairing(self):
         for pairing in ("", "quad", "arena"):

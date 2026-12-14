@@ -56,8 +56,9 @@ LISTINGS = {
 }
 LABEL = re.compile(r"^(?:Cost(?: for [^:]+)?|Time control):")
 SWISS_PAIRING_NOTICE = (
-    "Round one normally uses accelerated pairings within rating groups to reduce large rating gaps. "
-    "Standard Swiss pairings begin in round two. The tournament director may use standard Swiss from round one."
+    "In round one, single-section events normally use accelerated pairings within rating groups to reduce large rating gaps. "
+    "Events with multiple sections normally use standard Swiss pairings. "
+    "The tournament director may choose either method for round one. All later rounds use standard Swiss pairings."
 )
 ROUND_TIME = re.compile(r"^\s*[•*-]\s+Round (\d+): (\d{1,2}:\d\d [AP]M)", re.M)
 LINK = re.compile(r"https?://[^\s<>\"]*[^\s<>\".,;:!?)]|[\w.+-]+@[\w-]+\.[\w.-]*\w")

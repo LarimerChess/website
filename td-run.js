@@ -44,7 +44,8 @@ let workParts = [];
 let previousSection = "";
 let withdrawalSaving = false;
 let accelerationKey = "";
-let accelerateFirstRound = true;
+let accelerationSectionCount = 0;
+let accelerateFirstRound = false;
 
 const canAccelerate = (s) => s.format === "swiss" && !s.extra;
 runAccelerated.addEventListener("change", () => { accelerateFirstRound = runAccelerated.checked; });
@@ -184,7 +185,7 @@ async function loadRun() {
   const key = choice.value;
   if (accelerationKey !== key) {
     accelerationKey = key;
-    accelerateFirstRound = true;
+    accelerationSectionCount = 0;
   }
   if (!key) {
     current = draft = null;
@@ -326,6 +327,11 @@ function renderCheckin(t, parts, next) {
   runCheckin.hidden = false;
   runPairings.hidden = true;
   runAcceleration.hidden = !active.some(canAccelerate);
+  // Selecting one section still leaves the tournament's other sections in parts.
+  if (accelerationSectionCount !== parts.length) {
+    accelerationSectionCount = parts.length;
+    accelerateFirstRound = parts.length === 1;
+  }
   runAccelerated.disabled = next !== 1;
   runAccelerated.checked = next === 1 && accelerateFirstRound;
   // A round robin's pairings come from its table, so a player not here loses that game by forfeit.

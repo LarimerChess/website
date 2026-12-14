@@ -427,6 +427,16 @@ await sectionDesk.type(".run-start .run-section-row:last-child .run-section-unde
 await fitsPhone(sectionDesk, "TD desk's start form with two sections");
 await press(sectionDesk, ".run-start button[type=submit]");
 await sectionDesk.waitForFunction(() => document.querySelectorAll(".run-attendance").length === 2);
+await sectionDesk.waitForSelector("#run-accelerated:enabled:not(:checked)", { visible: true });
+await sectionDesk.select("#run-section", "Open");
+await sectionDesk.waitForFunction(() => document.querySelectorAll(".run-attendance").length === 1);
+await sectionDesk.waitForSelector("#run-accelerated:enabled:not(:checked)", { visible: true });
+await press(sectionDesk, "#run-accelerated");
+await sectionDesk.select("#run-section", "");
+await sectionDesk.waitForFunction(() => document.querySelectorAll(".run-attendance").length === 2);
+await sectionDesk.waitForSelector("#run-accelerated:checked", { visible: true });
+await press(sectionDesk, "#run-accelerated");
+pass("Multiple sections default to standard Swiss even when viewing one section, and the TD can override it");
 const started = sectionCalls.find((c) => c.action === "start") || {};
 const checkin = await sectionDesk.evaluate(() => ({
   headings: [...document.querySelectorAll(".run-attendance-all h4")].map((h) => h.textContent),
@@ -454,7 +464,7 @@ const sectionGames = JSON.parse(firstRound.games || "[]").map((g) => [g.section,
 const sectionByes = JSON.parse(firstRound.byes || "[]");
 // Open: Ann, Ben, Cal, Dee, and Fay playing up, the lowest rated, with the bye (28L2); Under 1400: Eve and Gus.
 JSON.stringify(review) === JSON.stringify(["Open", "Under 1400"])
-  && JSON.stringify(sectionGames) === JSON.stringify([["Open", 1, "11111111", "22222222"], ["Open", 2, "44444444", "33333333"],
+  && JSON.stringify(sectionGames) === JSON.stringify([["Open", 1, "11111111", "33333333"], ["Open", 2, "44444444", "22222222"],
     ["Under 1400", 1, "55555555", "77777777"]])
   && JSON.stringify(sectionByes) === JSON.stringify([{ id: "66666666", points: 1, kind: "bye", section: "Open" }])
   ? pass("TD desk pairs round one in each section on its own, boards numbered within each")
