@@ -63,6 +63,42 @@ moneyAxe.violations.length ? fail(`TD desk money buttons: ${moneyAxe.violations.
   : pass("TD desk money buttons have no axe violations");
 await moneyDesk.close();
 
+const detailsCalls = [];
+const settledEntries = ["paid", "protected"].map((token, index) => ({
+  name: `Settled Player ${index + 1}`, id: String(32345678 + index), category: "Adult",
+  token, date: "2026-10-12", settled: true, balance: "0", card: "",
+}));
+const settledDesk = await mocked("Settled desk entries", p => {
+  if (p.action === "paymentManagement") {
+    detailsCalls.push(p);
+    return {ok: true, entry: p.token === "paid"
+      ? {...settledEntries[0], due: "17", paid: "17", paidBy: "cash", refundable: "17"}
+      : settledEntries[1]};
+  }
+  return {
+    login: {ok: true}, choices: {choices: [{key: "club-night/2026-10-12", kind: "night", label: "October 12"}]},
+    entries: {entries: settledEntries}, people: {players: []}, incidents: {incidents: []},
+  }[p.action] || {};
+});
+await signIn(settledDesk);
+await settledDesk.waitForSelector(".td-entries tbody tr:nth-child(2)");
+const settledCells = await settledDesk.$$eval(".td-entries tbody tr", rows => rows.map(row => ({
+  due: row.cells[6].textContent, visible: row.cells[8].innerText.replace(/\s+for Settled Player \d/g, ""),
+  controls: [...row.cells[8].querySelectorAll("button, select")].map(control => control.firstChild.textContent),
+})));
+JSON.stringify(settledCells[0]) === JSON.stringify(settledCells[1])
+  && settledCells[0].visible.startsWith("Settled Payment details") && settledCells[0].controls.length === 1
+  && !detailsCalls.length
+  ? pass("Settled desk entries have matching displays and no collection controls") : fail(JSON.stringify(settledCells));
+await settledDesk.click(".td-entries tbody tr:nth-child(2) td:nth-child(9) button");
+await settledDesk.waitForFunction(() => document.querySelector(".td-entries tbody tr:nth-child(2)").textContent.includes("No payment actions available."));
+await settledDesk.click(".td-entries tbody tr:first-child td:nth-child(9) button");
+await settledDesk.waitForFunction(() => [...document.querySelectorAll(".td-entries tbody tr:first-child button")].some(button => button.textContent.startsWith("Refund")));
+detailsCalls.map(p => p.token).join(",") === "protected,paid"
+  && detailsCalls.every(p => p.event === "club-night" && p.date === "2026-10-12")
+  ? pass("Explicit payment lookup preserves ordinary refunds and leaves protected entries settled") : fail(JSON.stringify(detailsCalls));
+await settledDesk.close();
+
 // Paying over the fee: the desk asks whether the rest is a donation, then shows it on the row and in the money.
 let giftEntry = { name: "Gift Player", id: "32345678", rating: "1500", for: "Monday, October 12", category: "Adult", amount: "17", paid: "",
   paidBy: "", due: "17", card: "17.80", email: "", expires: "2027-01-31", token: "gift1", date: "2026-10-12", refundable: "", over: "",

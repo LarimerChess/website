@@ -53,7 +53,7 @@ function paymentLookup(tables) {
   return index;
 }
 
-function paymentViews(tables, events, revision) {
+function paymentViews(tables, events, revision, protectedTokens = []) {
   const labels = {};
   for (const event of [...events].sort((a, b) => a.start.localeCompare(b.start))) {
     if (!event.page || !event.tags.includes("rated")) continue;
@@ -62,7 +62,7 @@ function paymentViews(tables, events, revision) {
     labels[`${slug}/${event.start.slice(0, 10)}`] = label;
     if (!event.tags.includes("tournament")) labels[`${slug}/${event.start.slice(0, 7)}`] = label;
   }
-  return context.paymentViewsFromLookup_(paymentLookup(tables), labels, revision);
+  return context.paymentViewsFromLookup_(paymentLookup(tables), labels, revision, new Set(protectedTokens));
 }
 
 module.exports = { registrationTables, paymentLookup, paymentViews };
@@ -72,7 +72,7 @@ if (require.main === module) {
   } else {
     const source = JSON.parse(fs.readFileSync(0, "utf8"));
     if (process.argv[2] === "--publish-balances") {
-      console.log(JSON.stringify(paymentViews(source.tables, source.events, source.revision)));
+      console.log(JSON.stringify(paymentViews(source.tables, source.events, source.revision, source.protectedTokens)));
     } else {
       const tables = process.argv[2] === "--rebuild-lookup" ? source : registrationTables(source);
       console.log(JSON.stringify({ tables, paymentLookup: paymentLookup(tables) }));

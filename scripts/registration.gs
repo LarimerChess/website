@@ -257,6 +257,10 @@ const REGISTRATION_STORAGE = "REGISTRATION_STORAGE";
 const PAYMENT_LOOKUP_PATH = "registrationData/paymentLookup";
 const PAYMENT_LOOKUP_VERSION = "PAYMENT_LOOKUP_VERSION";
 const PAYMENT_VIEW_STATE = "registrationData/paymentViewState";
+const PAYMENT_ASSISTANCE_PATH = "registrationData/paymentAssistance";
+const PAYMENT_ASSISTANCE_INITIALIZED = "PAYMENT_ASSISTANCE_INITIALIZED";
+const ASSISTANCE_ACTIONS = ["assistanceAccess", "assistanceSearch", "assistancePreview", "assistanceGrant",
+  "assistanceRemove", "assistanceContact", "assistanceTotals", "assistanceForgive"];
 let paymentViewDirty_ = false;
 let paymentReadTables_ = null;
 
@@ -430,7 +434,8 @@ function ageCategory(id, date) {
 /** The public lists for every tournament date and club night still to come, in date order. */
 function allEntries() {
   const cache = CacheService.getScriptCache();
-  const cached = cache.get(allEntriesKey());
+  const cacheKey = allEntriesKey();
+  const cached = cache.get(cacheKey);
   if (cached) return JSON.parse(cached);
   const read = { ...readEntries_(), logged: readIncidents().rows, placed: sectionsByKey() };
   read.paymentStatus = entryPaymentStatus(read);
@@ -440,8 +445,10 @@ function allEntries() {
     .sort(([, a], [, b]) => a.closes.localeCompare(b.closes))
     .map(([key, e]) => ({ key, name: e.name, label: e.label, page: e.page, closed: Boolean(e.closed), start: e.closes,
       entries: entries(key, false, read) }));
-  cachePut(allEntriesKey(), JSON.stringify(list));
-  publishEntries(list);
+  if (cacheKey === allEntriesKey()) {
+    cachePut(cacheKey, JSON.stringify(list));
+    publishEntries(list);
+  }
   return list;
 }
 
@@ -451,7 +458,7 @@ function allEntriesKey() {
   const events = JSON.stringify(Object.entries(clubEvents()).map(([key, e]) => [key, e.label, e.closes, e.closed]));
   let hash = 0;
   for (let i = 0; i < events.length; i++) hash = (hash * 31 + events.charCodeAt(i)) | 0;
-  return entriesKey(`all:paid-status-v3:${Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd")}:${(hash >>> 0).toString(36)}`);
+  return entriesKey(`all:paid-status-v4:${Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd")}:${(hash >>> 0).toString(36)}`);
 }
 
 /** Splits a payment, in cents: the card fee is what paying by card added to the base, the
@@ -846,7 +853,8 @@ function cachePut(key, value) {
   }
 }
 
-function calculatePaymentBalances_(ids, { entries: { col, rows }, book, baskets, quotes, sandbox }, events) {
+function calculatePaymentBalances_(ids, { entries: { col, rows }, book, baskets, quotes, sandbox }, events,
+    protectedTokens = assistanceProtectedTokens_()) {
   const pending = stripeCardPendingTokens(book, undefined, true, quotes);
   for (const token of stripeBasketPendingTokens(baskets, book, true)) pending.add(token);
   let testPending = new Set();
@@ -865,9 +873,11 @@ function calculatePaymentBalances_(ids, { entries: { col, rows }, book, baskets,
     const event = row[col.Event], date = row[col.Date], token = row[col.Token];
     if (!players[id]) players[id] = { ok: true, id, name: row[col.Name], currency: "usd", entries: [], totalCents: 0, unknownCount: 0 };
     const player = players[id];
-    const balance = stripeBalance(row, col, book, payments.get(token) || [], ledger);
+    const protectedEntry = protectedTokens.has(token);
+    const balance = protectedEntry ? { balanceCents: 0, review: false }
+      : stripeBalance(row, col, book, payments.get(token) || [], ledger);
     player.entries.push({ event, date, name: events[`${event}/${date}`]?.name || event.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase()),
-      ...balance, pending: pending.has(token), testPending: testPending.has(token) });
+      ...balance, pending: !protectedEntry && pending.has(token), testPending: !protectedEntry && testPending.has(token) });
     player.totalCents += balance.balanceCents || 0;
     if (balance.balanceCents === null) player.unknownCount++;
   }
@@ -1277,6 +1287,7 @@ function createPaymentCheckout(p) {
       const old = tab.rows.find((r) => r[tab.col.Reference] === reference);
       stage = "balances";
       const { rows, col } = readEntries_(), book = readPayments_(), seen = new Set(), tokens = new Set(), pendingTokens = stripeCardPendingTokens(book);
+      const assistance = assistanceState_();
       for (const token of stripeBasketPendingTokens(tab, book, config.livemode)) pendingTokens.add(token);
       if (!config.livemode) for (const token of stripeCardPendingTokens(book, undefined, false)) pendingTokens.add(token);
       const ledger = ledgerByToken(book);
@@ -1290,6 +1301,12 @@ function createPaymentCheckout(p) {
         const r = matches[0], balance = stripeBalance(r, col, book, undefined, ledger);
         if (!r[col.Token] || tokens.has(r[col.Token])) reject("Invalid or duplicate entry selection.");
         tokens.add(r[col.Token]);
+        const protectedEntry = Boolean(assistanceEntry_(r[col.Token], assistance));
+        if (protectedEntry) {
+          if (!privateContributionAllowed_(p, r[col.Token])) reject("A selected balance changed. Reload balances.");
+          balance.balanceCents = assistanceBalance_(r[col.Token], balance.balanceCents, assistance);
+        } else if (p.contributionSession) reject("A selected balance changed. Reload balances.");
+        if (balance.balanceCents === 0) reject("A selected balance changed. Reload balances.");
         if (pendingTokens.has(r[col.Token])) reject("A payment for these entries is pending verification. Check your Stripe receipt before trying again.");
         if (balance.review || !Number.isSafeInteger(balance.balanceCents)) reject("A selected balance needs review. Reload balances.");
         const hasChoice = Object.prototype.hasOwnProperty.call(item, "amountCents")
@@ -1301,9 +1318,9 @@ function createPaymentCheckout(p) {
           if (item.expectedBalanceCents !== balance.balanceCents) reject("A selected balance changed. Reload balances and review the payment amount.", "stale_balance");
           const remainder = balance.balanceCents - amount;
           if (remainder < 0) reject("A payment cannot exceed the current balance.");
-          if (remainder > 0 && (config.dynamicCheckout.partialPayments !== true
+          if (remainder > 0 && !protectedEntry && (config.dynamicCheckout.partialPayments !== true
               || config.dynamicCheckout.partialPaymentEvent && config.dynamicCheckout.partialPaymentEvent !== item.event)) reject("Partial payments are not enabled for this event.");
-          if (remainder > 0 && (amount < 50 || remainder < 50)) reject("A partial payment and the remaining balance must each be at least $0.50.");
+          if (remainder > 0 && !protectedEntry && (amount < 50 || remainder < 50)) reject("A partial payment and the remaining balance must each be at least $0.50.");
         }
         if (amount <= 0) reject("A selected balance changed. Reload balances.");
         const held = ledger[r[col.Token]] || { rating: 0 };
@@ -1438,6 +1455,7 @@ function discount(token, amount, note, td, payPage) {
     const found = findToken(token, { col, rows });
     if (!found) return { error: "No registration matches this." };
     const r = rows[found.index];
+    if (assistanceEntry_(token)) return { error: "This registration changed. Check the current entries before trying again." };
     if (payPage) {
       const error = tdPaymentEntryError(payPage, r, col, readPayments_());
       if (error) return { error };
@@ -1477,6 +1495,8 @@ function doPost(e) {
       return json({ error: "Registration and payments are paused for maintenance.", maintenance: true,
         publishedPaymentViews: paymentViewsEnabled_() && registrationInFirebase_() && paymentLookupReady_() });
     }
+    if (p.action === "sendContributionLink") return json(sendContributionLink_(p));
+    if (p.action === "openContribution") return json(openContribution_(p));
     if (p.action === "paymentPlayers") return json(paymentPlayers(p));
     if (p.action === "paymentBalances") return json(paymentBalances(p));
     if (p.action === "createPaymentCheckout") return json(createPaymentCheckout(p));
@@ -1485,6 +1505,7 @@ function doPost(e) {
     if (p.action === "confirmCardPayment") return json(confirmCardPayment(p));
     if (p.action === "paymentLink") return json(stripePaymentLink(p));
     if (p.action === "stripeSync") return json(stripeSync(p));
+    if (ASSISTANCE_ACTIONS.includes(p.action)) return json(assistanceAction_(p));
     if (!p.action) return json(register(p, false));
     if (p.action === "report") return json(reportResult(p));
     // The Entries page's switch and byes; the desk's carry its sign-in and come through below.
@@ -1529,6 +1550,7 @@ function doPost(e) {
       case "register": return json(register(p, true, td));
       case "registrationMaintenance": return json(setRegistrationMaintenance_(p.enabled));
       case "entries": return json({ entries: entries(`${p.event}/${p.date}`, true) });
+      case "paymentManagement": return json(paymentManagement_(p));
       case "remove": return json({ message: withdraw(p.token) });
       case "paid": return json(markPaid(p.token, p.amount, p.by, p.donate === "1"));
       case "refund": return json(refund(p.token, p.amount, p.by, td));
@@ -1603,13 +1625,18 @@ function encodeFields(fields) {
 
 /** The entry list for a key. A club night's list includes the month's registrations; a month's
  *  includes each night's. The TD desk also gets what only the Sheet should show. */
-function entries(key, td, read) {
+function entries(key, td, read, paymentToken) {
   const cache = CacheService.getScriptCache();
   const useCache = !td && !read;
-  const cached = useCache && cache.get(entriesKey(key));
+  const cacheKey = useCache && entriesKey(key);
+  const cached = useCache && cache.get(cacheKey);
   if (cached) return JSON.parse(cached);
   const [event, date] = String(key).split("/");
-  const { col, rows } = read || readEntries_();
+  const data = read || readEntries_();
+  const { col, rows } = data;
+  const protectedTokens = td ? assistanceProtectedTokens_() : null;
+  const book = td ? readPayments_() : null;
+  const paymentStatus = td ? null : read?.paymentStatus || entryPaymentStatus(data);
   const logged = read ? read.logged : readIncidents().rows;
   const placed = read ? read.placed : sectionsByKey();
   const sectionOf = placed[key] || (date.length === 10 && placed[`${event}/${date.slice(0, 7)}`]) || {};
@@ -1621,9 +1648,9 @@ function entries(key, td, read) {
     return bar ? "Barred from club events" : "";
   };
   const card = td && prices().fees.card;
-  const ledger = td && ledgerByToken();
+  const ledger = td && ledgerByToken(book);
   const list = rows
-    .filter((r) => r[col.Event] === event && active(r[col.Status]) && (r[col.Date] === date
+    .filter((r) => (!paymentToken || r[col.Token] === paymentToken) && r[col.Event] === event && active(r[col.Status]) && (r[col.Date] === date
       || (date.length === 7 && r[col.Date].startsWith(date + "-"))
       || (date.length === 10 && r[col.Date] === date.slice(0, 7))))
     .map((r) => ({ r, out: outReason(r[col["US Chess ID"]]) }))
@@ -1631,9 +1658,9 @@ function entries(key, td, read) {
     .map(({ r, out }) => {
       const entry = { name: r[col.Name], id: r[col["US Chess ID"]], rating: r[col["Regular rating"]],
         for: r[col.Date].length === 7 ? "Whole month" : nightLabel(r[col.Date]) };
-      if (read?.paymentStatus.settled.has(r)) {
+      if (paymentStatus?.settled.has(r)) {
         entry.entryPaid = true;
-        if (!read.paymentStatus.unsettledPlayers.has(entry.id)) entry.paidUp = true;
+        if (!paymentStatus.unsettledPlayers.has(entry.id)) entry.paidUp = true;
       }
       if (sectionOf[entry.id]) entry.section = sectionOf[entry.id];
       const byes = byeList(r[col.Byes]);
@@ -1641,7 +1668,13 @@ function entries(key, td, read) {
       const zeros = byeList(r[col["Zero-point byes"]]);
       if (zeros.length) entry.zeroByes = zeros;
       if (td) {
-        const held = ledger[r[col.Token]] || { entry: 0, rating: 0, donation: 0, credit: 0, refunded: 0 };
+        const token = r[col.Token];
+        Object.assign(entry, { out, category: r[col.Category], email: r[col.Email], expires: r[col["Membership expires"]],
+          addedBy: r[col["Added by"]], token, date: r[col.Date], phone: r[col.Phone] });
+        if (protectedTokens.has(token) || (!paymentToken && stripeBalance(r, col, book, undefined, ledger).balanceCents === 0)) {
+          return { ...entry, settled: true, balance: "0", card: "" };
+        }
+        const held = ledger[token] || { entry: 0, rating: 0, donation: 0, credit: 0, refunded: 0 };
         const credit = held.credit / 100;
         const off = cents(r[col.Discount]);
         const fee = r[col.Amount] === "" ? null : cents(r[col.Amount]) - off;
@@ -1649,20 +1682,31 @@ function entries(key, td, read) {
         const kept = held.entry + held.rating;
         // A refund gives back what's over the fee, so it never adds to what's still owed.
         const balance = fee === null ? "" : money(Math.max(0, fee - kept - held.refunded) / 100);
-        Object.assign(entry, { out, category: r[col.Category], amount: r[col.Amount], paid: r[col.Paid],
-          paidOn: r[col["Paid on"]], paidBy: r[col["Paid by"]] || "", email: r[col.Email], paymentReview: r[col["Payment review"]] || "",
+        Object.assign(entry, { amount: r[col.Amount], paid: r[col.Paid],
+          paidOn: r[col["Paid on"]], paidBy: r[col["Paid by"]] || "", paymentReview: r[col["Payment review"]] || "",
           credit: credit ? money(credit) : "", due, balance,
           card: balance === "" || balance === "0" ? "" : money(cardTotal(Number(balance), card)),
-          expires: r[col["Membership expires"]], addedBy: r[col["Added by"]], token: r[col.Token], date: r[col.Date],
-          phone: r[col.Phone], discount: off ? money(off / 100) : "", discountNote: r[col["Discount note"]] || "",
+          discount: off ? money(off / 100) : "", discountNote: r[col["Discount note"]] || "",
           refunded: held.refunded ? money(held.refunded / 100) : "", donation: held.donation ? money(held.donation / 100) : "", refundable: kept > 0 ? money(kept / 100) : "",
           over: fee !== null && kept > fee ? money((kept - fee) / 100) : "" });
       }
       return entry;
     })
     .sort((a, b) => (parseInt(b.rating) || 0) - (parseInt(a.rating) || 0) || a.name.localeCompare(b.name));
-  if (useCache) cachePut(entriesKey(key), JSON.stringify(list));
+  if (useCache) cachePut(cacheKey, JSON.stringify(list));
   return list;
+}
+
+function paymentManagement_(p) {
+  if (!p.token) return { error: "No registration matches this." };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const [entry] = entries(`${p.event}/${p.date}`, true, null, p.token);
+    return entry ? { ok: true, entry } : { error: "No registration matches this." };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /** The entry lists' copies are kept under a version, so one change clears them all: a new version. */
@@ -1673,7 +1717,7 @@ function entriesKey(key) {
     version = Utilities.getUuid().slice(0, 8);
     cache.put("entriesVersion", version, PUBLIC_CACHE);
   }
-  return `entries:${version}:${key}`;
+  return `entries:v4:${version}:${key}`;
 }
 
 /** The Entries page open on an entry's list. It lists a month's entries under each night, so a month opens on
@@ -1685,6 +1729,7 @@ function entriesLink(key, event) {
 }
 
 function entryPaymentStatus({ col, rows }) {
+  const protectedTokens = assistanceProtectedTokens_();
   const book = readPayments_(), ledger = ledgerByToken(book), payments = new Map();
   for (const row of book.rows) {
     if (!payments.has(row.Token)) payments.set(row.Token, []);
@@ -1694,8 +1739,8 @@ function entryPaymentStatus({ col, rows }) {
   const unsettledPlayers = new Set();
   for (const row of rows) {
     if (!active(row[col.Status])) continue;
-    const { balanceCents } = stripeBalance(row, col, book, payments.get(row[col.Token]) || [], ledger);
-    if (balanceCents === 0) settled.add(row);
+    const token = row[col.Token];
+    if (protectedTokens.has(token) || stripeBalance(row, col, book, payments.get(token) || [], ledger).balanceCents === 0) settled.add(row);
     else unsettledPlayers.add(row[col["US Chess ID"]]);
   }
   return { settled, unsettledPlayers };
@@ -2249,6 +2294,7 @@ function markPaid(token, amount, by, donate, payPage) {
     const row = findToken(token, { col, rows });
     if (!row) return { error: "No registration matches this." };
     const r = rows[row.index];
+    if (assistanceEntry_(token)) return { error: "This registration changed. Check the current entries before trying again." };
     const book = readPayments_();
     const mine = book.rows.filter((x) => x.Token === token);
     if (payPage) {
@@ -2577,6 +2623,407 @@ function pastCutoff(info, date) {
   return date.length === 7 ? local.slice(11) >= info.Cutoff : local >= `${date} ${info.Cutoff}`;
 }
 
+function assistanceRead_(suffix = "", query) {
+  if (!firebaseUrl()) return null;
+  try {
+    return firebase_("get", PAYMENT_ASSISTANCE_PATH + suffix, undefined, query);
+  } catch (error) {
+    const properties = PropertiesService.getScriptProperties();
+    if (properties.getProperty(PAYMENT_ASSISTANCE_INITIALIZED) === "1"
+        || properties.getProperty("PAYMENT_ASSISTANCE_ADMINS")) throw error;
+    // The optional database may be down for a Sheets installation that has never enabled assistance.
+    return null;
+  }
+}
+
+function assistanceState_() {
+  const state = assistanceRead_() || {};
+  return { grants: state.grants || {}, entries: state.entries || {}, audit: state.audit || {} };
+}
+
+function assistanceEntry_(token, state) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(token || "")) return null;
+  if (!state) return assistanceRead_("/entries/" + token);
+  return Object.prototype.hasOwnProperty.call(state.entries, token) ? state.entries[token] : null;
+}
+
+function assistanceProtectedTokens_(state) {
+  const entries = state ? state.entries : assistanceRead_("/entries", "shallow=true");
+  return new Set(Object.keys(entries || {}));
+}
+
+function assistanceBalance_(token, balanceCents, state) {
+  if (balanceCents === null) return null;
+  return Math.max(0, balanceCents - (assistanceEntry_(token, state)?.forgivenCents || 0));
+}
+
+function assistanceAdmin_(idToken) {
+  const denied = { error: "Payment assistance access is restricted." };
+  if (!idToken) return { ...denied, login: true };
+  const user = firebaseUser(idToken);
+  if (user.error) return user;
+  if (!user.emailVerified) return { ...denied, login: true, verify: true };
+  const actor = user.email.trim().toLowerCase();
+  const property = PropertiesService.getScriptProperties().getProperty("PAYMENT_ASSISTANCE_ADMINS") || "";
+  if (!property.toLowerCase().split(/[\s,;]+/).includes(actor)) return denied;
+  if (!tdList(true).some(td => td.role === "finance" && td.emails.includes(actor))) return denied;
+  return { ok: true, actor };
+}
+
+function assistancePeriod_() {
+  const raw = (PropertiesService.getScriptProperties().getProperty("PAYMENT_ASSISTANCE_DAYS") || "").trim();
+  const days = Number(raw);
+  return /^\d+$/.test(raw) && Number.isSafeInteger(days) && days <= 3650 ? days : 60;
+}
+
+function assistanceEligibleOn_(date, days) {
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?$/.test(date)) return "";
+  const calendar = new Date((date.length === 7 ? date + "-01" : date) + "T00:00:00.000Z");
+  if (!Number.isFinite(calendar.getTime()) || !calendar.toISOString().startsWith(date)) return "";
+  // Use UTC only for calendar arithmetic on the local event date, never for today's date.
+  if (date.length === 7) {
+    calendar.setUTCMonth(calendar.getUTCMonth() + 1);
+    calendar.setUTCDate(0);
+  }
+  calendar.setUTCDate(calendar.getUTCDate() + days);
+  return calendar.toISOString().slice(0, 10);
+}
+
+/** Hold in-flight card payments and any hosted session that might still be paid or awaiting import. */
+function assistancePending_(book, tokens = null) {
+  const baskets = stripeBaskets_();
+  const pending = livePendingPayments(book, baskets);
+  const { col, rows } = baskets;
+  let secret;
+  for (const r of rows) {
+    const session = r[col.Session], reference = r[col.Reference];
+    if (r[col.Mode] !== "true" || (!session && !r[col["Checkout request"]])) continue;
+    let allocations, request;
+    try {
+      allocations = JSON.parse(r[col.Allocations]);
+      request = JSON.parse(r[col["Checkout request"]] || "{}");
+    } catch { continue; }
+    if (!Array.isArray(allocations)) continue;
+    const unresolved = allocations.filter(a => a?.token && (!tokens || tokens.has(a.token))
+      && !(session && book.rows.some(p => p.Token === a.token && p["Stripe session"] === session && p.Type === "payment"
+        && cents(p.Received) === a.amount)));
+    if (!unresolved.length) continue;
+    const created = Number(request.created);
+    if (!session && Number.isFinite(created) && Date.now() >= created + 2 * 86400000) continue;
+    if (session && (!Number.isFinite(created) || Date.now() >= created + 86400000)) {
+      if (secret === undefined) secret = PropertiesService.getScriptProperties().getProperty("LCCC_STRIPE_SECRET_KEY") || "";
+      if (/^(?:sk|rk)_live_/.test(secret) && /^cs_(?:live|test)_[A-Za-z0-9_]+$/.test(session)) {
+        try {
+          const response = UrlFetchApp.fetch("https://api.stripe.com/v1/checkout/sessions/" + session, {
+            headers: { Authorization: "Bearer " + secret }, muteHttpExceptions: true,
+          });
+          if (response.getResponseCode() === 200) {
+            const stripe = JSON.parse(response.getContentText());
+            if (stripe.id === session && stripe.client_reference_id === reference && stripe.livemode === true
+                && stripe.status === "expired" && stripe.payment_status === "unpaid") continue;
+          }
+        } catch {
+          // An unavailable status keeps the entry on hold for the next reconciliation.
+        }
+      }
+    }
+    for (const a of unresolved) pending.add(a.token);
+  }
+  return pending;
+}
+
+function assistanceEntries_(source, book, state, tokens) {
+  const { col, rows } = source;
+  const today = stamp("yyyy-MM-dd"), days = assistancePeriod_();
+  const ledger = ledgerByToken(book), payments = new Map(), counts = new Map();
+  const party = row => JSON.stringify([row[col["US Chess ID"]], row[col.Event], row[col.Date]]);
+  for (const payment of book.rows) {
+    if (!payments.has(payment.Token)) payments.set(payment.Token, []);
+    payments.get(payment.Token).push(payment);
+  }
+  for (const row of rows) {
+    if (active(row[col.Status])) counts.set(party(row), (counts.get(party(row)) || 0) + 1);
+  }
+  const pending = tokens.size ? assistancePending_(book, tokens) : new Set();
+  return rows.filter(row => tokens.has(row[col.Token])).map(row => {
+    const token = row[col.Token], record = assistanceEntry_(token, state);
+    const balance = stripeBalance(row, col, book, payments.get(token) || [], ledger);
+    const eligibleOn = assistanceEligibleOn_(row[col.Date], days);
+    return {
+      id: row[col["US Chess ID"]], event: row[col.Event], date: row[col.Date], token,
+      balance: assistanceBalance_(token, balance.balanceCents, state),
+      received: ledger[token]?.received || 0, forgiven: record?.forgivenCents || 0,
+      forgivenAt: record?.forgivenAt || "", protected: !!record, active: active(row[col.Status]),
+      pending: pending.has(token), review: balance.review || !eligibleOn || counts.get(party(row)) > 1,
+      eligibleOn, eligible: !!eligibleOn && today >= eligibleOn,
+    };
+  }).sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function assistanceTotals_(entries) {
+  const totals = { balance: 0, forgiven: 0, received: 0, eligible: 0, held: 0 };
+  for (const item of entries) {
+    totals.forgiven += item.forgiven;
+    totals.received += item.received;
+    if (!item.active) continue;
+    const balance = item.balance ?? 0;
+    totals.balance += balance;
+    if (item.pending || item.review) totals.held += balance;
+    else if (item.eligible && !item.forgivenAt) totals.eligible += balance;
+  }
+  return totals;
+}
+
+function assistanceClubTotals_(entries, state, names) {
+  const today = stamp("yyyy-MM-dd");
+  const forgiven = { month: 0, year: 0 };
+  const players = Object.entries(state.grants).map(([id, grant]) => ({
+    id, name: names.get(id) || grant.name, grantedAt: grant.grantedAt, balance: 0, nextForgiveness: "",
+  }));
+  const roster = new Map(players.map(player => [player.id, player]));
+  for (const item of entries) {
+    if (item.forgivenAt) {
+      const date = Utilities.formatDate(new Date(item.forgivenAt), TZ, "yyyy-MM-dd");
+      if (date <= today && date.slice(0, 4) === today.slice(0, 4)) {
+        forgiven.year += item.forgiven;
+        if (date.slice(0, 7) === today.slice(0, 7)) forgiven.month += item.forgiven;
+      }
+    }
+    const player = roster.get(item.id);
+    if (!player || !item.active) continue;
+    player.balance += item.balance ?? 0;
+    if (assistanceCanForgive_(item) && (!player.nextForgiveness || item.eligibleOn < player.nextForgiveness)) {
+      player.nextForgiveness = item.eligibleOn;
+    }
+  }
+  players.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return { ok: true, totals: assistanceTotals_(entries), players, forgiven };
+}
+
+function assistanceAudit_(changes, action, id, actor, details) {
+  const at = new Date().toISOString();
+  changes[`audit/${Utilities.getUuid()}`] = { action, id, actor, at, ...details };
+}
+
+function assistanceProtect_(changes, token, id, contact, actor) {
+  changes[`entries/${token}`] = { id, contact, grantedAt: new Date().toISOString() };
+  assistanceAudit_(changes, "protect", id, actor, { token });
+}
+
+function assistanceSave_(changes) {
+  if (Object.keys(changes).length) firebase_("patch", PAYMENT_ASSISTANCE_PATH, changes);
+}
+
+function assistanceProtectRegistration_(token, id, grant) {
+  if (!grant) return;
+  const changes = {};
+  assistanceProtect_(changes, token, id, grant.contact, grant.actor);
+  invalidateAssistancePaymentViews_();
+  // In Sheets mode the private record must exist before the entry is visible to readers.
+  assistanceSave_(changes);
+}
+
+function assistanceContact_(id, state = assistanceState_()) {
+  if (state.grants[id]?.contact) return state.grants[id].contact;
+  let latest;
+  for (const item of Object.values(state.entries)) {
+    if (item.id === id && item.contact && (!latest || item.grantedAt > latest.grantedAt)) latest = item;
+  }
+  return latest?.contact || "";
+}
+
+function assistanceView_(id, names, entries, state) {
+  const relevant = entries.filter(item => item.protected || item.active && (item.balance !== 0 || item.review));
+  const history = Object.values(state.audit).filter(record => record.id === id).sort((a, b) => b.at.localeCompare(a.at));
+  const grant = state.grants[id];
+  return { ok: true, id, name: names.get(id), granted: !!grant,
+    email: assistanceContact_(id, state),
+    entries: relevant, history, totals: assistanceTotals_(relevant) };
+}
+
+function assistanceCanForgive_(item) {
+  return item.protected && item.active && !item.review && !item.pending && !item.forgivenAt && item.balance > 0;
+}
+
+function assistanceForgive_(changes, item, actor, action) {
+  changes[`entries/${item.token}/forgivenCents`] = item.balance;
+  changes[`entries/${item.token}/forgivenAt`] = new Date().toISOString();
+  assistanceAudit_(changes, action, item.id, actor, { token: item.token, amount: item.balance });
+}
+
+function assistanceAction_(p) {
+  const admin = assistanceAdmin_(p.idToken);
+  if (admin.error || p.action === "assistanceAccess") return admin.error ? admin : { ok: true };
+  if (!firebaseUrl()) return { error: "Payment assistance storage is unavailable." };
+  const id = String(p.id || "").trim();
+  if (!["assistanceSearch", "assistanceTotals"].includes(p.action) && !/^\d{8}$/.test(id)) {
+    return { error: "Enter an eight-digit US Chess ID." };
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const state = assistanceState_(), source = readEntries_(), { col, rows } = source;
+    const names = new Map(rows.filter(row => /^\d{8}$/.test(row[col["US Chess ID"]]))
+      .map(row => [row[col["US Chess ID"]], row[col.Name] || "Name unavailable"]));
+    for (const [player, grant] of Object.entries(state.grants)) if (!names.has(player)) names.set(player, grant.name);
+    if (p.action === "assistanceSearch") {
+      const query = String(p.q || "").trim().toLowerCase();
+      if (query.length < 2) return { ok: true, players: [] };
+      const matches = [...names.entries()].filter(([player, name]) => player.includes(query) || name.toLowerCase().includes(query));
+      if (!matches.length) matches.push(...search(query).map(player => [String(player.id), player.name]));
+      return { ok: true, players: matches.slice(0, 12).map(([player, name]) => ({ id: player, name, granted: !!state.grants[player] })) };
+    }
+    const book = readPayments_();
+    if (p.action === "assistanceTotals") {
+      const entries = assistanceEntries_(source, book, state, assistanceProtectedTokens_(state));
+      return assistanceClubTotals_(entries, state, names);
+    }
+    if (!names.has(id)) {
+      const member = lookup(id);
+      if (!member) return { error: "No player matches that US Chess ID." };
+      names.set(id, displayName(member));
+    }
+    const tokens = new Set(rows.filter(row => row[col["US Chess ID"]] === id && row[col.Token]).map(row => row[col.Token]));
+    const entries = assistanceEntries_(source, book, state, tokens);
+    const changes = {};
+    if (p.action === "assistanceGrant" || p.action === "assistanceContact") {
+      const grant = state.grants[id];
+      if (p.action === "assistanceContact" && !grant) return { error: "This player has no active assistance grant." };
+      const contact = String(p.email || "").trim().toLowerCase();
+      if (contact.length > 254 || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(contact)) {
+        return { error: "Enter the player's confirmed email address." };
+      }
+      if (!grant) {
+        changes[`grants/${id}`] = { actor: admin.actor, contact, name: names.get(id), grantedAt: new Date().toISOString() };
+        assistanceAudit_(changes, "grant", id, admin.actor);
+      } else if (grant.contact !== contact) {
+        changes[`grants/${id}/contact`] = contact;
+        assistanceAudit_(changes, "contact", id, admin.actor);
+      }
+      for (const item of entries) {
+        if (p.action === "assistanceGrant" && !item.protected && item.active && (item.balance !== 0 || item.review)) {
+          assistanceProtect_(changes, item.token, id, contact, admin.actor);
+        } else if (item.protected && state.entries[item.token].contact !== contact) {
+          changes[`entries/${item.token}/contact`] = contact;
+        }
+      }
+      if (Object.keys(changes).some(path => /^entries\/[^/]+$/.test(path))) invalidateAssistancePaymentViews_();
+    } else if (p.action === "assistanceRemove" && state.grants[id]) {
+      changes[`grants/${id}`] = null;
+      assistanceAudit_(changes, "remove", id, admin.actor);
+    } else if (p.action === "assistanceForgive") {
+      const item = entries.find(entry => entry.token === p.token);
+      if (!item?.protected) return { error: "Select a protected registration." };
+      if (!item.forgivenAt && !assistanceCanForgive_(item)) return { error: "This balance is unavailable for forgiveness." };
+      if (!item.forgivenAt) assistanceForgive_(changes, item, admin.actor, "forgive");
+    }
+    if (!Object.keys(changes).length) return assistanceView_(id, names, entries, state);
+    if (p.action === "assistanceGrant") {
+      PropertiesService.getScriptProperties().setProperty(PAYMENT_ASSISTANCE_INITIALIZED, "1");
+    }
+    assistanceSave_(changes);
+    if (Object.keys(changes).some(path => /^entries\/[^/]+$/.test(path))) clearEntriesCache();
+    const saved = assistanceState_();
+    return assistanceView_(id, names, assistanceEntries_(source, book, saved, tokens), saved);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Runs from the time-driven trigger. Each private write includes its corresponding audit record. */
+function forgivePaymentAssistance() {
+  if (registrationMaintenance_() || !firebaseUrl()) return { ok: true, forgiven: 0 };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const state = assistanceState_(), tokens = assistanceProtectedTokens_(state);
+    if (!tokens.size) return { ok: true, forgiven: 0 };
+    const entries = assistanceEntries_(readEntries_(), readPayments_(), state, tokens);
+    const changes = {};
+    let forgiven = 0;
+    for (const item of entries) {
+      if (!item.eligible || !assistanceCanForgive_(item)) continue;
+      assistanceForgive_(changes, item, "scheduled", "forgive");
+      forgiven += item.balance;
+    }
+    assistanceSave_(changes);
+    return { ok: true, forgiven };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Run once in the Apps Script editor under the account that owns registration processing. */
+function installPaymentAssistanceTrigger() {
+  const handler = "forgivePaymentAssistance";
+  if (!ScriptApp.getProjectTriggers().some(trigger => trigger.getHandlerFunction() === handler)) {
+    ScriptApp.newTrigger(handler).timeBased().atHour(5).everyDays(1).inTimezone(TZ).create();
+  }
+}
+
+// Only a finance administrator can initiate delivery. A public registration can
+// contain someone else's address, so use the contact confirmed at grant time.
+function sendContributionLink_(p) {
+  const admin = assistanceAdmin_(p.idToken);
+  if (!admin.ok) return admin;
+  if (!/^\d{8}$/.test(p.id || "") || !underLimit("private-links", 10)) return { error: "Check the player and try again later." };
+  const contact = assistanceContact_(p.id);
+  if (p.expectedContact !== contact) return { error: "The contact changed. Reopen the player and confirm the address." };
+  if (!/^[^\s,;@]+@[^\s,;@]+\.[^\s,;@]+$/.test(contact)) return { error: "Confirm the player's email first." };
+  const code = Utilities.getUuid();
+  CacheService.getScriptCache().put("private-link:" + code, JSON.stringify({ id: p.id, contact }), 1800);
+  MailApp.sendEmail({ to: contact, subject: "Your Larimer County Chess Club link",
+    body: "Use this private link once within 30 minutes to view your entries. Please keep it private.\n\n" + SITE + "/pay/#private=" + code });
+  return { ok: true, message: "Private link sent. It expires in 30 minutes." };
+}
+
+function privateContributionAllowed_(p, token) {
+  if (!/^[a-f0-9-]{36}$/i.test(p.contributionSession || "")) return false;
+  const raw = CacheService.getScriptCache().get("private-session:" + p.contributionSession);
+  if (!raw) return false;
+  const session = JSON.parse(raw), entry = assistanceEntry_(token);
+  return entry && entry.id === session.id && entry.contact === session.contact && session.tokens.includes(token);
+}
+
+function openContribution_(p) {
+  const expired = { error: "This private link is invalid or expired. Request a new link from the club." };
+  if (!/^[a-f0-9-]{36}$/i.test(p.code || "") || !underLimit("open-private", 60)) return expired;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const cache = CacheService.getScriptCache(), key = "private-link:" + p.code;
+    const raw = cache.get(key);
+    if (!raw) return expired;
+    const { id, contact } = JSON.parse(raw);
+    const state = assistanceState_();
+    if (assistanceContact_(id, state) !== contact) return expired;
+    const { rows, col } = readEntries_(), book = readPayments_();
+    const scoped = new Set(Object.keys(state.entries).filter(token => state.entries[token].id === id));
+    const pending = assistancePending_(book, scoped), ledger = ledgerByToken(book);
+    const data = { ok: true, id, currency: "usd", entries: [], totalCents: 0, unknownCount: 0 };
+    const tokens = [];
+    for (const row of rows) {
+      if (row[col["US Chess ID"]] !== id || !active(row[col.Status])) continue;
+      const token = row[col.Token], entry = assistanceEntry_(token, state);
+      if (!entry || entry.id !== id || entry.contact !== contact) continue;
+      const balance = stripeBalance(row, col, book, undefined, ledger);
+      const balanceCents = assistanceBalance_(token, balance.balanceCents, state);
+      if (balanceCents === 0) continue;
+      const event = row[col.Event];
+      data.name = row[col.Name];
+      data.entries.push({ event, name: event.replace(/-/g, " "), date: row[col.Date], balanceCents,
+        review: balance.review, pending: pending.has(token) });
+      if (balanceCents === null) data.unknownCount++;
+      else data.totalCents += balanceCents;
+      tokens.push(token);
+    }
+    const session = Utilities.getUuid();
+    cache.put("private-session:" + session, JSON.stringify({ id, contact, tokens }), 900);
+    cache.remove(key);
+    return { ...data, session };
+  } finally { lock.releaseLock(); }
+}
+
 function paymentBalances(p) {
   if (!underLimit("payment-balances", 120)) return { error: "Too many requests. Try again in a minute." };
   const ids = p.ids ? [...new Set(String(p.ids).split(","))] : [String(p.id || "").trim()];
@@ -2687,14 +3134,14 @@ function paymentViewsEnabled_() {
   return PropertiesService.getScriptProperties().getProperty("PAYMENT_PUBLIC_VIEWS") === "1";
 }
 
-function paymentViewsFromLookup_(lookup, events, revision) {
+function paymentViewsFromLookup_(lookup, events, revision, protectedTokens) {
   const groups = Object.values(lookup);
   const entries = indexedPaymentTab_("entries", groups);
   const book = paymentBook_(indexedPaymentTab_("payments", groups));
   const baskets = indexedPaymentTab_("baskets", groups);
   const quotes = indexedPaymentTab_("quotes", groups);
   const sandbox = indexedPaymentTab_("testPayments", groups);
-  const players = calculatePaymentBalances_(null, { entries, book, baskets, quotes, sandbox }, events);
+  const players = calculatePaymentBalances_(null, { entries, book, baskets, quotes, sandbox }, events, protectedTokens);
   // JSON strings preserve null balances and empty arrays in Realtime Database.
   return Object.fromEntries(Object.entries(players).map(([id, player]) => [`p${id}`, JSON.stringify({ revision, ...player })]));
 }
@@ -2854,6 +3301,16 @@ function publishPaymentViews_() {
     // The dirty flag keeps the previous view private until a later publication succeeds.
     console.error(err);
   }
+}
+
+/** Called before creating protection, under the same lock as payment publication. */
+function invalidateAssistancePaymentViews_() {
+  if (!paymentViewsEnabled_() || !registrationInFirebase_() || !paymentLookupReady_()) return;
+  firebase_("patch", "", {
+    [`${PAYMENT_VIEW_STATE}/dirty`]: true,
+    "changes/paymentBalances": Utilities.getUuid(),
+  });
+  paymentViewDirty_ = true;
 }
 
 /** Each running arena's queue, [{ id, since, sections }] by tournament key, from the script property
@@ -3069,6 +3526,7 @@ function refund(token, amount, by, td) {
   try {
     const found = findToken(token);
     if (!found) return { error: "No registration matches this." };
+    if (assistanceEntry_(token)) return { error: "This registration changed. Check the current entries before trying again." };
     const { col, rows } = readEntries_();
     const r = rows[found.index];
     const book = readPayments_();
@@ -3130,6 +3588,7 @@ function register(p, td, signedIn) {
 
   const lock = lockTournaments();
   let token;
+  let protectedEntry = false;
   let credited = 0;
   const byeWarnings = [];
   const registrationWarnings = td ? undefined : byeWarnings;
@@ -3162,6 +3621,9 @@ function register(p, td, signedIn) {
       "Rating fee": ratingDue === null ? "" : money(ratingDue), Byes: byes.join(", "),
       "Zero-point byes": zeros.join(", "),
     };
+    const grant = assistanceRead_("/grants/" + id);
+    assistanceProtectRegistration_(token, id, grant);
+    protectedEntry = !!grant;
     appendText(sheet, col, row);
     if (event.kind === "month") {
       const nights = mine.filter((r) => r[col.Date].startsWith(p.date + "-"));
@@ -3178,7 +3640,9 @@ function register(p, td, signedIn) {
   const card = prices().fees.card;
   const owed = amount === null ? null : Math.round((amount - credited) * 100) / 100;
   const credit = credited ? ` after $${money(credited)} already paid for its nights` : "";
-  const due = owed === null ? "The TD will confirm the fee when you arrive."
+  const settled = protectedEntry || owed === 0;
+  const due = protectedEntry ? "Nothing more is due."
+    : owed === null ? "The TD will confirm the fee when you arrive."
     : amount === 0 ? `No fee (${category.toLowerCase()}).`
     : owed === 0 ? `Nothing more is due: what was paid for its nights covers it.`
     : `Entry fee due: $${money(owed)} (${category.toLowerCase()}${credit}).`
@@ -3205,7 +3669,7 @@ function register(p, td, signedIn) {
           asking && `${asking} ${change}`,
           ...byeWarnings,
           due,
-          `View balances and pay online: ${SITE}/pay/?uscfid=${encodeURIComponent(id)}`,
+          !settled && `View balances and pay online: ${SITE}/pay/?uscfid=${encodeURIComponent(id)}`,
           lapsed && lapsed + " https://new.uschess.org/join-us-chess",
           event.page ? `Details and entries: ${SITE}${event.page}` : "",
           `Can't come? Withdraw here: ${ScriptApp.getService().getUrl()}?withdraw=${token}`,
@@ -3218,7 +3682,7 @@ function register(p, td, signedIn) {
       sent = " The confirmation email could not be sent.";
     }
   }
-  return { ok: true, name, message: `${name} is registered for ${event.label}.${asking ? " " + asking : ""} ${due}${sent}${lapsed ? " " + lapsed : ""}${byeWarnings.length ? " Warning: " + byeWarnings.join(" ") : ""}` };
+  return { ok: true, name, settled, message: `${name} is registered for ${event.label}.${asking ? " " + asking : ""} ${due}${sent}${lapsed ? " " + lapsed : ""}${byeWarnings.length ? " Warning: " + byeWarnings.join(" ") : ""}` };
 }
 
 function registrationInFirebase_() {
@@ -3434,7 +3898,9 @@ function returnPaymentCheckout(p) {
       ? firebase_("get", financePaths(true).journal + "/" + financeKey({ paymentIntentId })) : null;
     const allPosted = allocations.length ? entries.every(e => e.status === "posted") : postedTest || giftJournal && !giftJournal.pending;
     const status = inReview || entries.some(e => e.status === "review") ? "review" : allPosted ? "posted" : "pending";
-    return { ok: true, ids: [...new Set(entries.map(e => e.id))], livemode: config.livemode, status, entries };
+    // A Stripe return reference confirms the transaction, never private balances.
+    const visible = entries.filter((_, i) => !assistanceEntry_(allocations[i].token));
+    return { ok: true, ids: [...new Set(visible.map(e => e.id))], livemode: config.livemode, status, entries: visible };
   } catch { return { error: "Checkout status is unavailable. Check your Stripe receipt and refresh this page." }; }
   finally { lock.releaseLock(); }
 }
@@ -4210,6 +4676,7 @@ function stripeBaskets_() { return readTab_("Stripe checkout baskets", STRIPE_BA
 function stripeCardAllocations(entries, excludeReference, livemode = true) {
   if (!Array.isArray(entries) || !entries.length || entries.length > 50) throw Error("Select between one and 50 entries.");
   const { rows, col } = readEntries_(), book = readPayments_(), seen = new Set(), pending = stripeCardPendingTokens(book,excludeReference,livemode);
+  const protectedTokens = assistanceProtectedTokens_();
   return entries.map(item => {
     const key = JSON.stringify([item.id,item.event,item.date]);
     if (seen.has(key) || !/^\d{8}$/.test(item.id || "")) throw Error("Invalid or duplicate entry selection.");
@@ -4217,6 +4684,7 @@ function stripeCardAllocations(entries, excludeReference, livemode = true) {
     const matches = rows.filter(r => r[col["US Chess ID"]] === item.id && r[col.Event] === item.event && r[col.Date] === item.date && active(r[col.Status]));
     if (matches.length !== 1) throw Error("A registration changed. Reload balances.");
     const row = matches[0], balance = stripeBalance(row,col,book);
+    if (protectedTokens.has(row[col.Token]) || balance.balanceCents === 0) throw Error("A balance changed or needs review. Reload balances.");
     if (pending.has(row[col.Token])) throw Error("A payment for these entries is pending verification. Check your Stripe receipt before trying again.");
     if (balance.review || !Number.isSafeInteger(balance.balanceCents) || balance.balanceCents <= 0) throw Error("A balance changed or needs review. Reload balances.");
     const held = ledgerByToken(book)[row[col.Token]] || {rating:0};
@@ -4521,7 +4989,7 @@ function stripeImportBasket_(record, config) {
     const found = rows.filter((r) => r[col.Token] === a.token);
     if (found.length !== 1 || !active(found[0][col.Status]) || JSON.stringify(partyOf(found[0],col)) !== JSON.stringify(a.party)) return flagReview("Basket registration changed");
     const balance = stripeBalance(found[0],col,book);
-    if (balance.review || balance.balanceCents !== (a.startingBalance ?? a.amount)) return flagReview("Basket balance changed");
+    if (balance.review || assistanceBalance_(a.token, balance.balanceCents) !== (a.startingBalance ?? a.amount)) return flagReview("Basket balance changed");
     pending.push(a);
   }
   if (prior.some((r) => !allocations.some((a) => a.token === r.Token))) return flagReview("Basket ledger allocation mismatch");
@@ -4627,6 +5095,7 @@ function stripePaymentLink(p) {
       && r[col["US Chess ID"]] === String(p.id || "") && active(r[col.Status]));
     if (matches.length !== 1) return { error: "Choose one current registration." };
     const r = matches[0];
+    if (assistanceEntry_(r[col.Token])) return { error: "Online payment currently supports an unpaid $17.50 entry. Contact the tournament director for other balances." };
     if (r[col["Payment review"]]) return { error: "This payment needs the tournament director's review before another payment." };
     const balance = stripeBalance(r, col, readPayments_());
     const due = balance.balanceCents;
@@ -4796,7 +5265,7 @@ function tdPaymentPlayerRows(id, col, rows) {
   return rows.filter(row => row[col["US Chess ID"]] === id).sort((a, b) => b[col.Date].localeCompare(a[col.Date]));
 }
 
-function pastPaymentBalances_({col, rows}, book, pending, today) {
+function pastPaymentBalances_({col, rows}, book, pending, today, protectedTokens = new Set()) {
   const ledger = ledgerByToken(book);
   const payments = new Map();
   for (const row of book.rows) {
@@ -4814,6 +5283,7 @@ function pastPaymentBalances_({col, rows}, book, pending, today) {
   const outstanding = [];
   for (const row of past) {
     const token = row[col.Token];
+    if (protectedTokens.has(token)) continue;
     const balance = stripeBalance(row, col, book, payments.get(token) || [], ledger);
     if (balance.balanceCents === 0) continue;
     const address = String(row[col.Email] || "").trim().toLowerCase();
@@ -4836,7 +5306,7 @@ function outstandingPayments() {
     const entries = readEntries_(), book = readPayments_(), pending = livePendingPayments(book);
     const today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
     const players = new Map();
-    for (const item of pastPaymentBalances_(entries, book, pending, today)) {
+    for (const item of pastPaymentBalances_(entries, book, pending, today, assistanceProtectedTokens_())) {
       if (!players.has(item.player)) players.set(item.player, {
         name: item.name, due: 0, emailEntries: 0, missingEmail: 0, pending: 0, review: 0,
       });
@@ -4878,8 +5348,9 @@ function tdPlayerPayments(p, td) {
     const { col, rows } = readEntries_();
     const playerRows = tdPaymentPlayerRows(p.id, col, rows);
     if (!playerRows.length) return { ok: true, name: "", entries: [] };
+    const protectedTokens = assistanceProtectedTokens_();
     const book = readPayments_(), ledger = ledgerByToken(book), pending = livePendingPayments(book), events = clubEvents();
-    const entries = playerRows.filter(row => row[col.Token] && active(row[col.Status])).map(row => {
+    const entries = playerRows.filter(row => row[col.Token] && !protectedTokens.has(row[col.Token]) && active(row[col.Status])).map(row => {
       const event = row[col.Event], date = row[col.Date], token = row[col.Token];
       const { balanceCents } = stripeBalance(row, col, book, undefined, ledger);
       return { event, date, token, balanceCents, discountCents: cents(row[col.Discount]), pending: pending.has(token),
@@ -4913,6 +5384,7 @@ function toNight(p, td) {
   }
   const lock = lockTournaments();
   let row, name, over, due;
+  let protectedEntry = false;
   try {
     const { sheet, col, rows } = readEntries_();
     const month = rows.find((r) => r[col.Event] === p.event && r[col.Date] === p.date.slice(0, 7) && active(r[col.Status])
@@ -4934,6 +5406,12 @@ function toNight(p, td) {
       "Quick rating": month[col["Quick rating"]], "Membership expires": month[col["Membership expires"]], Email: month[col.Email],
       Status: "registered", "Added by": !td ? "online" : td.name ? `TD (${td.name})` : "TD", Token: Utilities.getUuid(),
       Phone: month[col.Phone], "Rating fee": ratingDue === null ? "" : money(ratingDue) };
+    const assistance = assistanceState_();
+    const player = row["US Chess ID"];
+    const prior = assistanceEntry_(month[col.Token], assistance);
+    const grant = assistance.grants[player] || (prior && { contact: prior.contact, actor: "registration change" });
+    assistanceProtectRegistration_(row.Token, player, grant);
+    protectedEntry = !!grant;
     appendText(sheet, col, row);
     sheet.getRange(rows.indexOf(month) + 2, col.Status + 1).setNumberFormat("@").setValue(TO_NIGHT);
     // The month's tournament keeps the player for this night, without the month's byes, which would give them half
@@ -4955,7 +5433,7 @@ function toNight(p, td) {
     lock.releaseLock();
   }
   const owed = over ? `$${over} of what was paid for the month is to be refunded.`
-    : due === null ? "The TD will confirm the fee." : due === "0" ? "Nothing more is due." : `Due when you arrive: $${due}.`;
+    : protectedEntry || due === "0" ? "Nothing more is due." : due === null ? "The TD will confirm the fee." : `Due when you arrive: $${due}.`;
   if (row.Email) {
     MailApp.sendEmail({
       to: row.Email,

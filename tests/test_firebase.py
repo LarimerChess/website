@@ -76,6 +76,19 @@ class RegistrationMigration(unittest.TestCase):
                 registration.apply(self.db, self.update, lambda: self.update)
         self.db.patch.assert_not_called()
 
+    def test_public_view_rebuild_respects_protected_entries_and_rejects_stale_input(self):
+        data = {"tables": self.update["tables"], "events": [], "revision": "one", "protectedTokens": ["token"]}
+        views = registration.prepare(data, "--publish-balances")
+        player = json.loads(views["p01234567"])
+        self.assertEqual(player["entries"][0]["balanceCents"], 0)
+        self.assertEqual(player["unknownCount"], 0)
+        self.assertNotIn("token", views["p01234567"])
+        self.db.get.return_value = {"active": True, "tables": self.update["tables"],
+                                    "paymentAssistance": {"entries": {"new": {}}}}
+        with mock.patch.object(registration, "require_pause"), self.assertRaisesRegex(ValueError, "protections changed"):
+            registration.publish_views(self.db, self.update, views, "one", ["token"])
+        self.db.patch.assert_not_called()
+
     def test_public_views_are_verified_before_enabling_reads(self):
         data = {"tables": self.update["tables"], "events": [], "revision": "one"}
         views = registration.prepare(data, "--publish-balances")

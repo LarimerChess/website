@@ -77,9 +77,11 @@ def apply(db, update, read_source, rebuild=False):
     db.patch("registrationData", {"active": True})
 
 
-def publish_views(db, update, views, revision):
+def publish_views(db, update, views, revision, protected_tokens=()):
     require_pause(published_views=True)
     current = db.get("registrationData") or {}
+    if set((current.get("paymentAssistance") or {}).get("entries") or {}) != set(protected_tokens):
+        raise ValueError("Payment protections changed. Rebuild the views and retry.")
     if current.get("active") is not True or current.get("tables") != update["tables"]:
         raise ValueError("Active Firebase source changed or is missing. Preview and retry.")
     db.patch("", {
@@ -129,10 +131,12 @@ def main():
         if args.publish_balances:
             revision = uuid4().hex
             events = json.loads((firebase_db.ROOT / "events.json").read_text(encoding="utf-8"))
-            views = prepare({"tables": update["tables"], "events": events, "revision": revision}, "--publish-balances")
+            protected = list(db.get("registrationData/paymentAssistance/entries") or {})
+            views = prepare({"tables": update["tables"], "events": events, "revision": revision,
+                             "protectedTokens": protected}, "--publish-balances")
             print(f"{len(views)} public player balance views")
             if args.apply:
-                publish_views(db, update, views, revision)
+                publish_views(db, update, views, revision, protected)
                 print("Payment views verified. Resume registration and payments from the TD desk.")
         elif args.apply:
             apply(db, update, read_source, args.rebuild_lookup)

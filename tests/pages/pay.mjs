@@ -90,7 +90,9 @@ page.on("request", async (request) => {
     if (fields.action === "paymentPlayers" && fields.q === holdSearch) await new Promise(resolve => { releaseSearch = resolve; });
     if (fields.action === "createPaymentCheckout" && holdCheckout) await new Promise(resolve=>{releaseCheckout=resolve;});
     let body;
-    if (fields.action === "tdPlayerPayments") {
+    if (fields.action === "openContribution") {
+      body = { ...playerBalance("12345678"), session: "private-session" };
+    } else if (fields.action === "tdPlayerPayments") {
       if (fields.idToken !== "td-token") body = { login: true };
       else if (fields.operation === "list") {
         const player = playerBalance(fields.id);
@@ -505,5 +507,21 @@ await page.waitForFunction(() => document.querySelectorAll("#pay-balances sectio
 calls.slice(beforeFallback).some(call => call.action === "paymentBalances" && call.ids === "12345678,22222222")
   ? pass("Pay falls back to one authoritative lookup if published views have different revisions")
   : fail("Pay accepted balances from different publications");
+await page.goto("about:blank");
+const beforePrivate = calls.length;
+await page.goto(base + "/pay/#private=one-use-link", { waitUntil: "networkidle0" });
+await press(page, "#pay-status button");
+await page.waitForSelector(firstClub);
+if (page.url().includes("one-use-link") || calls.length !== beforePrivate + 1
+    || calls.at(-1).code !== "one-use-link" || await page.$("#pay-balances input:checked")
+    || await page.$('[data-player="22222222"]')) fail("Private view mixed public lookups or selected a payment");
+await press(page, firstClub + " input[type=checkbox]");
+await press(page, firstClub + " .pay-part button");
+await setPartial("5");
+await press(page, "#pay-review");
+await page.waitForSelector("#pay-checkout", {visible:true});
+calls.at(-1).contributionSession === "private-session" && JSON.parse(calls.at(-1).entries)[0].amountCents === 500
+  ? pass("Private view offers optional partial payments without storing the link")
+  : fail("Private checkout did not carry the scoped session and partial amount");
 await page.close();
 await done();

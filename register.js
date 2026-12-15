@@ -347,6 +347,11 @@ if (!dateField) {
           phone: body.get("phone")?.trim() || "", name });
       }
       if (result.ok) {
+        if (result.settled) {
+          showEntries();
+          button.disabled = false;
+          return;
+        }
         const payment = new URLSearchParams({ uscfid: body.get("id").trim(), event: `${body.get("event")}/${body.get("date")}` });
         location.assign(`/pay/?${payment}`);
         return;

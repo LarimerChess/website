@@ -286,6 +286,67 @@ test("registration cutover migrates the history and Pay reads new desk payments 
   assert.throws(() => gs.paymentBalances({ id: "11111111" }), /Firebase/);
 });
 
+test("granting assistance republishes a settled public entry and removes ordinary TD collection data", () => {
+  const key = "classic/2099-12-01";
+  const { gs, db, props, sheets, cache } = load({
+    Entries: [["Name", "US Chess ID", "Amount", "Rating fee", "Event", "Date", "Token", "Status", "Email", "Payment review"],
+      ["Ada", "11111111", "20", "2.50", "classic", "2099-12-01", "protected-future", "registered", "private@example.org", ""],
+      ["Bea", "22222222", "0", "0", "classic", "2099-12-01", "already-settled", "registered", "", ""],
+      ["Ada", "11111111", "20", "2.50", "classic", "2000-12-01", "protected-past", "registered", "private@example.org", "Test dispute"],
+      ["Cia", "33333333", "20", "2.50", "classic", "2000-12-01", "ordinary-past", "registered", "", ""]],
+    Payments: [["No.", "Token", "Received", "Entry fee", "Rating fee", "Type"],
+      ["1", "protected-future", "5", "2.50", "2.50", "payment"]],
+  }, {}, "firebase");
+  seedRegistration({ db, props, sheets });
+  props.PAYMENT_PUBLIC_VIEWS = "1";
+  const store = gs.CacheService.getScriptCache();
+  gs.CacheService.getScriptCache = () => ({ ...store, remove: key => delete cache[key] });
+  let revision = 0;
+  gs.Utilities.getUuid = () => String(++revision).padStart(8, "0");
+  gs.underLimit = () => true;
+  gs.assistanceAdmin_ = () => ({ ok: true, actor: "finance@example.org" });
+  gs.clubEvents = () => ({ [key]: { name: "Classic", kind: "entry", first: "2099-12-01", closes: "2099-12-01" } });
+  const post = (action, fields = {}) => gs.doPost({ parameter: { action, event: "classic", date: "2099-12-01",
+    token: "protected-future", id: "11111111", password: "sheet", ...fields } });
+  assert.equal(gs.allEntries()[0].entries[0].entryPaid, undefined);
+  assert.notEqual(post("paymentBalances").totalCents, 0);
+  gs.invalidateAssistancePaymentViews_();
+  gs.publishPaymentViews_();
+  assert.notEqual(JSON.parse(db.root.paymentBalances.p11111111).totalCents, 0);
+
+  assert.ok(post("assistanceGrant", { email: "private@example.org" }).ok);
+  assert.equal(db.root.registrationData.paymentViewState.dirty, false);
+  const published = JSON.parse(db.root.paymentBalances.p11111111);
+  const { revision: _, ...publicBalance } = published;
+  eq(publicBalance, post("paymentBalances"));
+  eq(published.entries.map(({ balanceCents, review, pending, testPending }) => [balanceCents, review, pending, testPending]),
+    [[0, false, false, false], [0, false, false, false]]);
+  assert.equal(published.totalCents, 0);
+  const browserEntries = JSON.parse(db.root.public.entries)[0].entries;
+  assert.ok(browserEntries.every(e => e.entryPaid && e.paidUp));
+  assert.ok(!JSON.stringify({ published, browserEntries }).includes("protected-future"));
+
+  const [protectedEntry, ordinaryEntry] = post("entries").entries;
+  eq(Object.keys(protectedEntry), Object.keys(ordinaryEntry));
+  assert.equal(protectedEntry.settled, true);
+  assert.equal(protectedEntry.balance, "0");
+  eq(post("paymentManagement").entry, protectedEntry);
+  assert.equal(post("paymentManagement", { password: "" }).login, true);
+  eq(post("tdPlayerPayments", { operation: "list" }).entries, []);
+  eq(post("outstandingPayments").players.map(e => e.name), ["Cia"]);
+  assert.ok(post("paid", { amount: "15", by: "cash" }).error);
+  assert.ok(post("discount", { amount: "1" }).error);
+  assert.ok(post("refund", { amount: "1" }).error);
+  assert.equal(gs.readPayments_().rows.length, 1);
+  gs.stripeConfig = () => ({ entry: { url: "https://buy.stripe.com/example", amount: 1500 }, livemode: true });
+  assert.match(post("paymentLink").error, /supports an unpaid/);
+  assert.throws(() => gs.stripeCardAllocations([{ id: "11111111", event: "classic", date: "2099-12-01" }]),
+    /A balance changed/);
+
+  assert.ok(post("assistanceRemove").ok);
+  assert.equal(post("paymentBalances").totalCents, 0);
+});
+
 test("only a signed-in TD can pause and resume registration and payments", () => {
   const { gs, props } = load({});
   const post = (action, fields = {}) => gs.doPost({ parameter: { action, ...fields } });
@@ -339,7 +400,7 @@ test("Firebase Pay batches requested players and follows live ledger, basket and
   eq(db.calls.map(({ method, path }) => [method, path]), [
     ["GET", `${index}/p55555555`], ["GET", `${index}/p11111111`], ["GET", `${index}/p99999999`],
     ["GET", `${index}/${key("t", "ada-entry")}`], ["GET", `${index}/${key("t", "ben-entry")}`],
-    ["GET", `${index}/${key("s", basketRef)}`],
+    ["GET", `${index}/${key("s", basketRef)}`], ["GET", "registrationData/paymentAssistance/entries"],
   ]);
   assert.equal(JSON.stringify(db.root.registrationData.paymentLookup[key("t", "ada-entry")]).includes("eve-entry"), false);
 
@@ -835,11 +896,13 @@ test("a paid month: the player is sent to the TD, who switches it, moving what w
     password: "sheet" } });
   assert.match(switched.message, /\$9\.50 of what was paid for the month is to be refunded/);
   eq(rowsOf(sheets.Entries).map((r) => [r.Status, r["Added by"]]), [["moved to night", "TD"], ["registered", "TD"]]);
-  const night = () => gs.entries("monday-club-night-at-peak/2026-10-12", true).map((e) => [e.due, e.over, e.refundable, e.refunded]);
-  eq(night(), [["0", "9.50", "17", ""]]);
+  const night = () => gs.doPost({ parameter: { action: "paymentManagement", event: "monday-club-night-at-peak",
+    date: "2026-10-12", token: "token2", password: "sheet" } }).entry;
+  const refundDetails = () => [night().due, night().over, night().refundable, night().refunded];
+  eq(refundDetails(), ["0", "9.50", "17", ""]);
   assert.match(gs.refund("token2", "17.01", "cash", null).error, /At most \$17 can be refunded/);
   assert.equal(gs.refund("token2", "9.50", "cash", { name: "Ben Bishop" }).message, "Ann Ash was refunded $9.50 by cash.");
-  eq(night(), [["0", "", "7.50", "9.50"]]);
+  eq(refundDetails(), ["0", "", "7.50", "9.50"]);
   eq(ledger(), [
     ["token1", "payment", "cash", "17", "15", "2", ""],
     ["token1", "credit", "", "0", "-15", "-2", ""],
@@ -855,7 +918,8 @@ test("what's paid over the fee can be a donation, kept out of the fees and refun
   const gifts = () => rowsOf(sheets.Payments).map((r) => [r.Type, r.Received, r["Entry fee"], r["Rating fee"], r.Donation, r.Name, r["US Chess ID"]]);
   assert.equal(gs.markPaid("token1", "22", "cash", true).message, "Ann Ash paid $22 by cash, with a $5 donation.");
   eq(gifts(), [["payment", "22", "15", "2", "5", "Ann Ash", "66666666"]]);
-  eq(gs.entries("monday-club-night-at-peak/2026-10", true).map((e) => [e.due, e.donation, e.over, e.refundable]), [["17", "5", "", "17"]]);
+  const details = gs.paymentManagement_({ event: "monday-club-night-at-peak", date: "2026-10", token: "token1" }).entry;
+  eq([details.due, details.donation, details.over, details.refundable], ["17", "5", "", "17"]);
   eq(gs.ledgerFor("monday-club-night-at-peak/2026-10").donation, "5");
   gs.markPaid("token1", "", "");
   eq(gifts().at(-1), ["correction", "-22", "-15", "-2", "-5", "Ann Ash", "66666666"], "marking unpaid takes the donation back too");
@@ -865,7 +929,10 @@ test("what's paid over the fee can be a donation, kept out of the fees and refun
 
 test("a payment short of the fee leaves the rest owed, which a later payment, by any method, collects", () => {
   const { gs, sheets, ledger } = monthOfAsh();
-  const owed = () => gs.entries("monday-club-night-at-peak/2026-10", true).map((e) => [e.paid, e.paidBy, e.due, e.balance, e.card]);
+  const owed = () => {
+    const e = gs.paymentManagement_({ event: "monday-club-night-at-peak", date: "2026-10", token: "token1" }).entry;
+    return [[e.paid, e.paidBy, e.due, e.balance, e.card]];
+  };
   assert.equal(gs.markPaid("token1", "10", "cash").message, "Ann Ash paid $10 by cash. $7 is still due.");
   eq(owed(), [["10", "cash", "17", "7", "7.68"]]);
   assert.equal(gs.markPaid("token1", "7.68", "card").message, "Ann Ash paid $7.68 by card.");
@@ -971,7 +1038,10 @@ test("Pay page TD actions use the migrated Firebase ledger", () => {
 
 test("a discount lowers what's due, up to the whole fee, and a refund after one can be undone by marking unpaid", () => {
   const { gs, sheets, ledger } = monthOfAsh();
-  const due = () => gs.entries("monday-club-night-at-peak/2026-10", true).map((e) => [e.due, e.discount, e.discountNote, e.over]);
+  const due = () => {
+    const e = gs.paymentManagement_({ event: "monday-club-night-at-peak", date: "2026-10", token: "token1" }).entry;
+    return [[e.due, e.discount, e.discountNote, e.over]];
+  };
   assert.equal(gs.discount("token1", "5", "Hardship", { name: "Ben Bishop" }).message, "Ann Ash has a $5 discount.");
   eq(due(), [["12", "5", "Hardship, by Ben Bishop", ""]]);
   assert.match(gs.discount("token1", "17.50", "", null).error, /can't be more than the fee, \$17/);

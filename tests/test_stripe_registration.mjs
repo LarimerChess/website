@@ -860,6 +860,44 @@ function partialCheckoutFixture(testMode = false) {
   return { ...f, first, second, secondEntry: f.second, posts, journal, request, recordFor, sync, balance, returned };
 }
 
+test('private link is admin-issued, single use and scoped to one player through partial checkout and return', () => {
+  const f = partialCheckoutFixture(), c = f.ctx, cache = new Map(), mail = [];
+  const contact = 'verified@example.org', id = f.first.id;
+  const state = { grants: { [id]: { contact } }, entries: {
+    [f.entry.Token]: { id, contact }, [f.secondEntry.Token]: { id: f.second.id, contact }
+  }};
+  c.assistanceRead_ = (suffix = '') => suffix.split('/').filter(Boolean).reduce((value, key) => value?.[key], state);
+  c.CacheService = { getScriptCache: () => ({ get: k => cache.get(k), put: (k,v) => cache.set(k,v), remove: k => cache.delete(k) }) };
+  c.MailApp = { sendEmail: m => mail.push(m) };
+  c.Utilities.getUuid = () => crypto.randomUUID();
+  assert.ok(c.sendContributionLink_({ id }).error);
+  assert.equal(mail.length, 0);
+  c.assistanceAdmin_ = () => ({ok:true});
+  assert.ok(c.sendContributionLink_({ id, expectedContact: 'wrong@example.org' }).error);
+  assert.equal(mail.length, 0);
+  assert.ok(c.sendContributionLink_({ id, expectedContact: contact }).ok);
+  assert.equal(mail[0].to, contact);
+  delete state.grants[id]; // Existing protected registrations keep their private balance.
+  const code = mail[0].body.split('#private=')[1];
+  const data = c.openContribution_({code});
+  assert.equal(data.totalCents, 1750);
+  assert.equal(data.entries.length, 1);
+  assert.ok(!JSON.stringify(data).includes(f.entry.Token));
+  assert.ok(c.openContribution_({code}).error);
+  f.config.dynamicCheckout.partialPayments = false;
+  const request = f.request([{ ...f.first, amountCents: 500, expectedBalanceCents: 1750 }]);
+  assert.ok(c.createPaymentCheckout(request).error);
+  assert.ok(c.createPaymentCheckout({ ...f.request([f.second]), contributionSession: data.session }).error);
+  request.contributionSession = data.session;
+  assert.equal(c.createPaymentCheckout(request).amount, 500);
+  assert.equal(f.sync(f.recordFor(request)), 'imported');
+  assert.deepEqual(f.returned(request).entries, []);
+  assert.equal(f.balance().balanceCents, 0);
+  assert.equal(Number(f.entry.Paid), 5);
+  cache.clear();
+  assert.equal(c.privateContributionAllowed_(request, f.entry.Token), false);
+});
+
 test('partial checkout posts $10 once and the same player can pay the remaining $7.50 in full', () => {
   const f = partialCheckoutFixture();
   const request = f.request([{ ...f.first, amountCents: 1000, expectedBalanceCents: 1750 }]);

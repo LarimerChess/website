@@ -751,7 +751,8 @@ section.td-table td { white-space: nowrap; }
   <main id="main" class="wrap" data-view="admin">
     <h1>Finance administration</h1>
     <p><a href="/td/">Tournament director desk and sign-in</a> &middot; <a href="/finance/">Public ledger</a></p>
-<p><button type="button" class="button" id="finance-login">Sign in with Google</button></p>
+<p><button type="button" class="button" id="finance-login">Sign in with Google</button>
+  <button type="button" class="td-action" id="finance-logout" hidden>Sign out</button></p>
 <form id="finance-entry"><div class="register-form"><p><label>Date <input type="date" name="date" required></label></p>
     <p><label>Fund <select name="fund"><option value="filing">Form 1023-EZ filing</option><option value="general">General fund</option><option value="marketing">Marketing</option><option value="equipment">Boards and clocks</option><option value="reconciliation">Pending fund allocation</option><option value="tournaments">Tournament operations</option></select></label></p>
 <p><label>Transaction <select name="kind"><option value="donation">Donation</option><option value="income">Other income</option><option value="expense">Expense</option><option value="liability">New amount owed</option><option value="reimbursement">Repayment of amount owed</option><option value="fee">Actual processing fee</option><option value="transfer">Transfer between funds</option><option value="allocateGift">Allocate a reconciled donation</option><option value="refund">Refund paid</option></select></label></p>
@@ -760,6 +761,38 @@ section.td-table td { white-space: nowrap; }
     <p><label>Public description <input type="text" name="purpose" maxlength="240" required></label></p>
     <button type="submit" class="button">Record transaction</button><p id="result" role="status"></p>
     </div></form><p><button type="button" class="td-action" id="import">Sync historical club records</button></p>
+    <section id="assistance" aria-labelledby="assistance-heading" hidden>
+      <h2 id="assistance-heading">Confidential entry fee assistance</h2>
+      <p id="assistance-totals"></p>
+      <p id="assistance-period-totals"></p>
+      <form id="assistance-search" class="register-form" autocomplete="off">
+        <label for="assistance-query">Player name or US Chess ID</label>
+        <input id="assistance-query" name="query" type="search" minlength="2" maxlength="100" required>
+        <button type="submit" class="button">Find player</button>
+      </form>
+      <ul id="assistance-players"></ul>
+      <h3>Active assistance grants</h3>
+      <ul id="assistance-active-grants"></ul>
+      <p id="assistance-status" role="status"></p>
+      <div id="assistance-player" hidden>
+        <h3 id="assistance-name" tabindex="-1">Player</h3>
+        <p id="assistance-grant-status"></p>
+        <p id="assistance-player-totals"></p>
+        <ul id="assistance-entries"></ul>
+        <form id="assistance-grant" class="register-form" autocomplete="off" hidden>
+          <label for="assistance-email">Verified contact email</label>
+          <input id="assistance-email" name="email" type="email" maxlength="254" required>
+          <p class="register-hint">Use an address you have confirmed with the player or their guardian.</p>
+          <button type="submit" class="button">Confirm assistance</button>
+        </form>
+        <p>
+          <button type="button" class="td-action" id="assistance-link" hidden>Email private link</button>
+          <button type="button" class="td-action" id="assistance-end" hidden>End assistance for future entries</button>
+        </p>
+        <h3>History</h3>
+        <ul id="assistance-history"></ul>
+      </div>
+    </section>
   </main>
 
   <footer class="wrap">
@@ -770,7 +803,7 @@ section.td-table td { white-space: nowrap; }
     <p><a href="/privacy/">Privacy</a></p>
     <p>© 2026 Larimer County Chess Club</p>
   </footer>
-  <script src="/register.js?v=2935f2977a" defer></script>
-  <script src="/finance.js?v=062b8b012d" defer></script>
+  <script src="/register.js?v=e44dbc018c" defer></script>
+  <script src="/finance.js?v=f0ced4d4dd" defer></script>
 </body>
 </html>

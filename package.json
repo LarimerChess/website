@@ -7,7 +7,7 @@
     "test:pairing": "node --test tests/test_pairing.mjs",
     "test:arena": "node --test tests/test_arena.mjs",
     "test:registration": "node --test tests/test_registration.mjs",
-    "test:payments": "node --test tests/test_stripe_registration.mjs tests/test_pay.mjs"
+    "test:payments": "node --test tests/test_stripe_registration.mjs tests/test_pay.mjs tests/test_payment_assistance.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.0",

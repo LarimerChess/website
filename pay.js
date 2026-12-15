@@ -51,6 +51,9 @@ if (typeof module !== "undefined") module.exports = ClubPayments;
 
 if (typeof document !== "undefined") (async () => {
   const status = document.querySelector("#pay-status");
+  const privateCode = new URLSearchParams((location.hash || "").slice(1)).get("private");
+  if (privateCode) history.replaceState(null, "", location.pathname);
+  let contributionSession;
   const form = document.querySelector("#pay-form");
   const id = document.querySelector("#pay-id");
   const requestedId = ClubPayments.requestedPlayerId(location.search);
@@ -256,7 +259,9 @@ if (typeof document !== "undefined") (async () => {
       const lines = entries.map(({ id, event, date, cents, expectedBalanceCents }) => ({
         id, event, date, ...(expectedBalanceCents === undefined ? {} : { amountCents: cents, expectedBalanceCents }),
       }));
-      const result = await post({ action: "createPaymentCheckout", requestId: checkoutRequestId, ...(donations.length ? {donations:JSON.stringify(donations)} : {}), entries: JSON.stringify(lines) });
+      const result = await post({ action: "createPaymentCheckout", requestId: checkoutRequestId,
+        ...(contributionSession ? { contributionSession } : {}),
+        ...(donations.length ? {donations:JSON.stringify(donations)} : {}), entries: JSON.stringify(lines) });
       if (version !== revision) return;
       const url = ClubPayments.verifiedCheckout(result, config, amount, entries.length + donations.length);
       summary.textContent = `Opening ${config.livemode ? "secure" : "test"} checkout for ${money(amount)}.`;
@@ -274,10 +279,11 @@ if (typeof document !== "undefined") (async () => {
             partials.delete(key);
           }
           resetCheckout();
-          await loadBalanceBatch([...new Set(entries.map(entry => entry.id))], false, status, true);
+          if (privateCode) people.clear();
+          else await loadBalanceBatch([...new Set(entries.map(entry => entry.id))], false, status, true);
           renderBalances();
         }
-        status.textContent = error.message;
+        status.textContent = privateCode && !people.size ? "Your balance changed. Please request a new private link." : error.message;
         summary.textContent = error.message;
         summary.scrollIntoView({ block: "center" });
         summary.focus({ preventScroll: true });
@@ -345,7 +351,7 @@ if (typeof document !== "undefined") (async () => {
   }
   function renderBalances() {
     document.querySelector("#pay-part-hint").hidden = !config.enabled || !config.dynamicCheckout?.enabled
-      || config.dynamicCheckout.partialPayments !== true;
+      || (!contributionSession && config.dynamicCheckout.partialPayments !== true);
     balances.replaceChildren();
     for (const data of people.values()) {
       const group = document.createElement("section");
@@ -381,8 +387,9 @@ if (typeof document !== "undefined") (async () => {
             checkbox.setAttribute("aria-label", `Pay ${label}`);
             let part;
             const checkoutConfig = config.dynamicCheckout;
-            if (config.enabled && checkoutConfig?.enabled && checkoutConfig.partialPayments === true && entry.balanceCents >= 100
-                && (!checkoutConfig.partialPaymentEvent || checkoutConfig.partialPaymentEvent === entry.event)) {
+            if (config.enabled && checkoutConfig?.enabled && entry.balanceCents >= 100
+                && (contributionSession || (checkoutConfig.partialPayments === true
+                && (!checkoutConfig.partialPaymentEvent || checkoutConfig.partialPaymentEvent === entry.event)))) {
               part = partialControl(entry, key, label);
               event.append(part);
             }
@@ -406,6 +413,7 @@ if (typeof document !== "undefined") (async () => {
     schedulePendingRefresh();
   }
   function schedulePendingRefresh() {
+    if (privateCode) return;
     clearTimeout(refreshTimer);
     const pending = [...people.values()].filter(person => person.entries.some(entry =>
       entry.balanceCents !== 0 && (entry.pending || entry.testPending)));
@@ -742,6 +750,37 @@ if (typeof document !== "undefined") (async () => {
     config = await response.json();
     if (config.enabled && !config.livemode) document.querySelector("#pay-test").hidden = false;
   } catch { config = { enabled: false }; }
+  if (privateCode) {
+    defaultSelected = false;
+    document.querySelector("#entry-heading").textContent = "Your entries";
+    document.querySelector("#selection-hint").textContent = "Your participation is confirmed. You’re welcome to contribute what you can.";
+    const open = Object.assign(document.createElement("button"), { type: "button", className: "button", textContent: "View my entries" });
+    status.replaceChildren(open);
+    open.addEventListener("click", async () => {
+      open.disabled = true;
+      try {
+        const { session, ...data } = await post({ action: "openContribution", code: privateCode });
+        contributionSession = session;
+        applyBalances(data, data.id);
+        renderBalances();
+        status.textContent = "This private view closes in 15 minutes.";
+        const close = Object.assign(document.createElement("button"), { type: "button", className: "td-action", textContent: "Close private view" });
+        close.onclick = () => location.replace(location.pathname);
+        status.append(" ", close);
+        setTimeout(close.onclick, 900000);
+        window.addEventListener("pagehide", () => {
+          balances.replaceChildren();
+          resetCheckout();
+          people.clear();
+          selected.clear();
+          partials.clear();
+          updateTotal();
+          status.textContent = "Private view closed.";
+        }, { once: true });
+      } catch (error) { status.textContent = error.message; }
+    }, { once: true });
+    return;
+  }
   form.hidden = false;
   showSavedPlayers();
   const ids = savedPlayers().map((player) => player.id);

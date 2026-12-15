@@ -673,7 +673,7 @@ async function showDeskEntries(quiet = false) {
   const owed = total("balance");
   const dollars = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
   tdEntriesStatus.textContent = entries.length
-    ? `${entries.length} ${entries.length === 1 ? "player" : "players"}. Collected: $${dollars(total("paid") - total("refunded"))}. Still owed: $${dollars(owed)}.`
+    ? `${entries.length} ${entries.length === 1 ? "player" : "players"}. Still owed: $${dollars(owed)}.`
     : "No entries yet.";
   const current = choices.find((c) => c.key === key);
   entriesDrawn = { key, entries };
@@ -683,7 +683,7 @@ async function showDeskEntries(quiet = false) {
     const off = [e.credit && `$${e.credit} credit`, e.discount && `$${e.discount} discount`].filter(Boolean).join(" and ");
     for (const text of [e.name, e.id, e.rating || "Unrated", e.for]) row.insertCell().textContent = text;
     showEntryByes(row.insertCell(), e);
-    for (const text of [e.category || "?", e.due === "" ? "?" : `$${e.due}${off ? ` after ${off}` : ""}`]) {
+    for (const text of [e.category || "?", e.settled ? "—" : !e.due ? "?" : `$${e.due}${off ? ` after ${off}` : ""}`]) {
       row.insertCell().textContent = text;
     }
     const send = async (button, action, fields) => {
@@ -692,23 +692,27 @@ async function showDeskEntries(quiet = false) {
       deskStatus.textContent = result.message || result.error;
       showDeskEntries();
     };
-    // A discount lowers the fee, for a hardship or a scholarship; the club turns no one away.
-    const discount = deskButton("Discount", ` for ${e.name}`);
-    discount.addEventListener("click", () => {
-      const amount = prompt(`Discount for ${e.name} in dollars, up to the fee${e.amount ? `, $${e.amount}` : ""}. 0 removes it.`,
-        e.discount || e.due);
-      if (amount === null) return;
-      const note = Number(amount) ? prompt("Reason, such as hardship (optional)", "") : "";
-      if (note === null) return;
-      send(discount, "discount", { amount, note });
-    });
-    row.insertCell().append(discount);
+    const actionsCell = row.insertCell();
+    const showDiscount = (entry, container) => {
+      const discount = deskButton("Discount", ` for ${entry.name}`);
+      discount.addEventListener("click", () => {
+        const amount = prompt(`Discount for ${entry.name} in dollars, up to the fee${entry.amount ? `, $${entry.amount}` : ""}. 0 removes it.`,
+          entry.discount || entry.due);
+        if (amount === null) return;
+        const note = Number(amount) ? prompt("Reason for the discount (optional)", "") : "";
+        if (note === null) return;
+        send(discount, "discount", { amount, note });
+      });
+      container.append(discount);
+    };
+    if (!e.settled) showDiscount(e, actionsCell);
     // On a night's list, a whole month can become just this night, as when a player decides at the end
     // of the night not to come back; what was paid moves to the night, and the rest is refunded.
     if (e.date?.length === 7 && current?.kind === "night") {
       const toNight = deskButton("This night only", ` for ${e.name}`);
       toNight.addEventListener("click", () => {
-        if (!confirm(`Switch ${e.name} from the whole month to ${current.label} only? What was paid moves to the night.`)) return;
+        const payment = e.settled ? "" : " What was paid moves to the night.";
+        if (!confirm(`Switch ${e.name} from the whole month to ${current.label} only?${payment}`)) return;
         send(toNight, "toNight", { event: eventName, date });
       });
       row.cells[3].append(" ", toNight);
@@ -723,7 +727,8 @@ async function showDeskEntries(quiet = false) {
       for (const c of nights) night.add(new Option(c.label.replace(/^\w+, |, \d{4}$/g, ""), c.key.split("/")[1]));
       const toNight = deskButton("One night only", ` for ${e.name}`);
       toNight.addEventListener("click", () => {
-        if (!confirm(`Switch ${e.name} from the whole month to ${night.selectedOptions[0].text} only? What was paid moves to the night.`)) return;
+        const payment = e.settled ? "" : " What was paid moves to the night.";
+        if (!confirm(`Switch ${e.name} from the whole month to ${night.selectedOptions[0].text} only?${payment}`)) return;
         send(toNight, "toNight", { event: eventName, date: night.value });
       });
       row.cells[3].append(" ", night, " ", toNight);
@@ -746,53 +751,80 @@ async function showDeskEntries(quiet = false) {
       });
       row.cells[3].append(" ", toMonth);
     }
-    // Marking paid asks for the amount, which can differ from the fee under the hardship waiver; by
-    // card, it starts from the fee with the card fee. Paying less leaves the rest owed, for another payment.
     const paidCell = row.insertCell();
-    if (e.paymentReview) {
-      const review = document.createElement("strong");
-      review.textContent = "Payment needs review: " + e.paymentReview;
-      paidCell.append(review, document.createElement("br"));
-    }
-    if (e.paid) {
-      const unpaid = deskButton(`$${e.paid}${e.paidBy ? ` ${e.paidBy}` : ""} ✓`, ` paid by ${e.name}; mark unpaid`);
-      unpaid.addEventListener("click", () => {
-        if (confirm(`Mark ${e.name} unpaid?`)) send(unpaid, "paid", { amount: "", by: "" });
+    if (e.settled) {
+      const details = deskButton("Payment details", ` for ${e.name}`);
+      const paymentDetails = document.createElement("span");
+      const detailsStatus = document.createElement("span");
+      detailsStatus.setAttribute("role", "status");
+      details.addEventListener("click", async () => {
+        details.disabled = true;
+        detailsStatus.textContent = " Loading payment details…";
+        const result = await call("paymentManagement", { event: eventName, date, token: e.token }).catch(() => ({}));
+        details.disabled = false;
+        paymentDetails.replaceChildren();
+        if (!result.ok || !result.entry) {
+          detailsStatus.textContent = " " + (result.error || "Could not load payment details.");
+          return;
+        }
+        if (!("due" in result.entry)) {
+          detailsStatus.textContent = " No payment actions available.";
+          return;
+        }
+        detailsStatus.textContent = "";
+        showPayment(result.entry, paymentDetails);
+        showDiscount(result.entry, paymentDetails);
       });
-      paidCell.append(unpaid);
+      paidCell.append("Settled ", details, paymentDetails, detailsStatus);
+    } else {
+      showPayment(e, paidCell);
     }
-    if (!e.paid || Number(e.balance) > 0) {
-      const method = document.createElement("select");
-      method.className = "td-method";
-      method.setAttribute("aria-label", `How ${e.name} paid`);
-      for (const m of ["Cash", "Check", "Card", "Other"]) method.add(new Option(m, m.toLowerCase()));
-      const pay = deskButton(e.paid ? "Add payment" : "Mark paid", ` for ${e.name}`);
-      pay.addEventListener("click", () => {
-        const by = method.value;
-        const owed = by === "card" ? e.card || e.balance : e.balance;
-        const amount = prompt(`Amount ${e.name} paid by ${by}`, owed);
-        if (amount === null) return;
-        const over = Number(amount.replace(/^\$/, "")) - Number(owed);
-        const donate = owed !== "" && over > 0.005
-          && confirm(`That is $${dollars(over)} more than the $${owed} due. OK records it as ${e.name}'s donation to the club;`
-            + " Cancel counts it toward the fee, to refund.") ? "1" : "";
-        send(pay, "paid", { amount, by, donate });
-      });
-      if (e.paid) paidCell.append(` $${e.balance} due `);
-      paidCell.append(method, " ", pay);
-    }
-    if (e.donation) paidCell.append(` + $${e.donation} donation`);
-    if (e.refunded) paidCell.append(` refunded $${e.refunded}`);
-    // A refund goes back the way they paid; the card fee isn't refunded, since the processor keeps it.
-    if (e.refundable) {
-      const refund = deskButton(e.over ? `Refund $${e.over}` : "Refund", ` to ${e.name}`);
-      refund.addEventListener("click", () => {
-        const by = e.paidBy.split(", ").at(-1) || "cash";
-        const amount = prompt(`Amount refunded to ${e.name} by ${by}, up to $${e.refundable}`, e.over || e.refundable);
-        if (amount === null) return;
-        send(refund, "refund", { amount, by });
-      });
-      paidCell.append(" ", refund);
+    function showPayment(e, paidCell) {
+      if (e.paymentReview) {
+        const review = document.createElement("strong");
+        review.textContent = "Payment needs review: " + e.paymentReview;
+        paidCell.append(review, document.createElement("br"));
+      }
+      if (e.paid) {
+        const unpaid = deskButton(`$${e.paid}${e.paidBy ? ` ${e.paidBy}` : ""} ✓`, ` paid by ${e.name}; mark unpaid`);
+        unpaid.addEventListener("click", () => {
+          if (confirm(`Mark ${e.name} unpaid?`)) send(unpaid, "paid", { amount: "", by: "" });
+        });
+        paidCell.append(unpaid);
+      }
+      if (!e.settled && (!e.paid || Number(e.balance) > 0)) {
+        const method = document.createElement("select");
+        method.className = "td-method";
+        method.setAttribute("aria-label", `How ${e.name} paid`);
+        for (const m of ["Cash", "Check", "Card", "Other"]) method.add(new Option(m, m.toLowerCase()));
+        const pay = deskButton(e.paid ? "Add payment" : "Mark paid", ` for ${e.name}`);
+        pay.addEventListener("click", () => {
+          const by = method.value;
+          const owed = by === "card" ? e.card || e.balance : e.balance;
+          const amount = prompt(`Amount ${e.name} paid by ${by}`, owed);
+          if (amount === null) return;
+          const over = Number(amount.replace(/^\$/, "")) - Number(owed);
+          const donate = owed !== "" && over > 0.005
+            && confirm(`That is $${dollars(over)} more than the $${owed} due. OK records it as ${e.name}'s donation to the club;`
+              + " Cancel counts it toward the fee, to refund.") ? "1" : "";
+          send(pay, "paid", { amount, by, donate });
+        });
+        if (e.paid) paidCell.append(` $${e.balance} due `);
+        paidCell.append(method, " ", pay);
+      }
+      if (e.donation) paidCell.append(` + $${e.donation} donation`);
+      if (e.refunded) paidCell.append(` refunded $${e.refunded}`);
+      // A refund goes back the way they paid; the card fee isn't refunded, since the processor keeps it.
+      if (e.refundable) {
+        const refund = deskButton(e.over ? `Refund $${e.over}` : "Refund", ` to ${e.name}`);
+        refund.addEventListener("click", () => {
+          const by = e.paidBy.split(", ").at(-1) || "cash";
+          const amount = prompt(`Amount refunded to ${e.name} by ${by}, up to $${e.refundable}`, e.over || e.refundable);
+          if (amount === null) return;
+          send(refund, "refund", { amount, by });
+        });
+        paidCell.append(" ", refund);
+      }
     }
     for (const text of [lapsed ? `Expires ${e.expires}` : e.expires ? "Current" : "None", e.email || ""]) {
       row.insertCell().textContent = text;

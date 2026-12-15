@@ -31,7 +31,8 @@ registration.on("request", async (request) => {
       // Kid's answer is in the wording of the script deployed before 2026-10-10, which has no " for …".
       const message = sent.last === "Kid" ? `Test ${sent.last} is registered. A confirmation is on its way to ${sent.email}.`
         : `Test ${sent.last} is registered for Saturday, November 7, 2026. Due when you arrive: $15 (adult).`;
-      const answer = sent.last === "Twin" ? { error: "Test Twin is already registered for Saturday, November 7, 2026." } : { ok: true, message };
+      const answer = sent.last === "Twin" ? { error: "Test Twin is already registered for Saturday, November 7, 2026." }
+        : { ok: true, message, settled: sent.last === "Kid" };
       request.respond({ headers, contentType: "application/json", body: JSON.stringify(answer) });
     } else {
       const entries = [{ name: "Test Player", id: "12345678", rating: "1500" }, { name: "New Player", id: "87654321", rating: "" }];
@@ -67,7 +68,10 @@ if (registerPath) {
   await registration.$eval("#register-id", (field) => { field.value = "87654321"; });
   await registration.$eval("#register-last", (field) => { field.value = "Kid"; });
   await registration.$eval("#register-phone", (p) => { p.value = ""; });
-  await submitRegistration(registration);
+  await registration.click(".register-form button[type=submit]");
+  await registration.waitForFunction(() => document.querySelector(".register-status")?.textContent.startsWith("Test Kid is registered."));
+  new URL(registration.url()).pathname === registerPath
+    ? pass("A settled registration confirms without redirecting to payment") : fail("Settled registration redirected");
   await registration.goto(base + registerPath, { waitUntil: "networkidle0" });
   const saved = () => registration.$$eval(".register-saved:not([hidden]) .register-pick", (b) => b.map((x) => x.textContent));
   const shown = await saved();
