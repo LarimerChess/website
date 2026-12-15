@@ -2,7 +2,9 @@
 
 Deploy the registration script and its manifest together. The Apps Script owner authorizes the added trigger permission when running the installer. The script uses its existing Firebase Realtime Database credentials and writes private records under `registrationData/paymentAssistance`. Keep that path outside client read and write rules and include it in authorized backups.
 
-Add the designated administrators' verified sign-in addresses to the `TDs` tab with role `finance`. Set the `PAYMENT_ASSISTANCE_ADMINS` script property to the same addresses, separated by commas or whitespace. The shared desk password cannot authorize this feature. The first grant sets `PAYMENT_ASSISTANCE_INITIALIZED` to `1`. Preserve that property through migrations and restores so registration and payment paths fail closed if the private database cannot be read, even when no administrators are currently configured.
+Add each verified sign-in address to the `TDs` tab with role `finance`. Keep a separate TD row for anyone who also runs events. Store the approved lowercase addresses as a JSON array at the private Firebase path `registrationData/paymentAssistanceAdmins`. Only accounts on both lists can manage assistance. The shared desk password cannot authorize this feature.
+
+When the private list is absent, the script falls back to the legacy `PAYMENT_ASSISTANCE_ADMINS` script property. Clear that property before removing the last account because Firebase deletes empty arrays. The first grant sets `PAYMENT_ASSISTANCE_INITIALIZED` to `1`. Preserve that property through migrations and restores so registration and payment paths fail closed if the private database cannot be read.
 
 Confirm the player's contact address before entering it in Finance. It receives private access links. Keep payment assistance records and the administrator list out of source control.
 

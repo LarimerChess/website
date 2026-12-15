@@ -2664,8 +2664,11 @@ function assistanceAdmin_(idToken) {
   if (user.error) return user;
   if (!user.emailVerified) return { ...denied, login: true, verify: true };
   const actor = user.email.trim().toLowerCase();
-  const property = PropertiesService.getScriptProperties().getProperty("PAYMENT_ASSISTANCE_ADMINS") || "";
-  if (!property.toLowerCase().split(/[\s,;]+/).includes(actor)) return denied;
+  const configured = firebaseUrl() ? firebase_("get", "registrationData/paymentAssistanceAdmins") : null;
+  const admins = configured === null
+    ? (PropertiesService.getScriptProperties().getProperty("PAYMENT_ASSISTANCE_ADMINS") || "").toLowerCase().split(/[\s,;]+/)
+    : configured;
+  if (!actor || !Array.isArray(admins) || !admins.includes(actor)) return denied;
   if (!tdList(true).some(td => td.role === "finance" && td.emails.includes(actor))) return denied;
   return { ok: true, actor };
 }

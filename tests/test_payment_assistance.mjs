@@ -42,6 +42,7 @@ function fixture() {
   ctx.firebaseUrl = () => "https://database.example.test";
   ctx.firebase_ = (method, path, body) => {
     if (unavailable) throw new Error("offline");
+    if (path === "registrationData/paymentAssistanceAdmins") return null;
     const [, , ...parts] = path.split("/");
     if (method === "get") return structuredClone(parts.reduce((node, key) => node?.[key], state));
     assert.equal(method, "patch");
@@ -87,6 +88,24 @@ test("only verified designated finance accounts can access assistance", () => {
   f.properties.delete("PAYMENT_ASSISTANCE_ADMINS");
   assert.ok(f.action("assistanceAccess").error);
   assert.deepEqual(f.state(), {});
+});
+
+test("a private administrator list overrides legacy properties and still requires finance access", () => {
+  const f = fixture();
+  let admins = ["td@example.test"];
+  f.ctx.firebase_ = (method, path) => {
+    assert.equal(method, "get");
+    assert.equal(path, "registrationData/paymentAssistanceAdmins");
+    return admins;
+  };
+  assert.ok(f.action("assistanceAccess").error);
+  assert.ok(f.action("assistanceAccess", { idToken: "td" }).error);
+  admins = [admin];
+  f.properties.clear();
+  assert.equal(f.action("assistanceAccess").ok, true);
+  assert.ok(f.action("assistanceAccess", { idToken: "unverified" }).error);
+  admins = { admin: true };
+  assert.ok(f.action("assistanceAccess").error);
 });
 
 test("grant protects active unsettled entries, trusted contact and future registrations", () => {
