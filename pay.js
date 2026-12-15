@@ -36,7 +36,16 @@ const ClubPayments = (() => {
     return new URLSearchParams({ action: "paymentLink", event: name,
       date: player.for === "Whole month" ? date.slice(0, 7) : date, id: player.id });
   }
-  return { stripeURL, verifiedLink, verifiedCheckout, requestedPlayerId, requestFor };
+  function partialAmount(value, balance) {
+    const match = /^(\d+)(?:\.(\d{0,2}))?$|^\.(\d{1,2})$/.exec(value.trim());
+    if (!match) return { error: "Enter a dollar amount with up to two decimal places." };
+    const cents = Number(match[1] || 0) * 100 + Number((match[2] || match[3] || "").padEnd(2, "0"));
+    if (cents < 50) return { error: "Pay at least $0.50." };
+    if (!Number.isSafeInteger(cents) || cents > balance) return { error: "Enter an amount no greater than the current balance." };
+    if (cents < balance && balance - cents < 50) return { error: "Leave at least $0.50 or pay the full balance." };
+    return { cents };
+  }
+  return { stripeURL, verifiedLink, verifiedCheckout, requestedPlayerId, requestFor, partialAmount };
 })();
 if (typeof module !== "undefined") module.exports = ClubPayments;
 
@@ -47,6 +56,7 @@ if (typeof document !== "undefined") (async () => {
   const requestedId = ClubPayments.requestedPlayerId(location.search);
   const returned = document.querySelector("#pay-returned");
   const returnParams = new URLSearchParams(location.search);
+  const reference = returnParams.get("checkout");
   const balances = document.querySelector("#pay-balances");
   const playerList = document.querySelector("#pay-players");
   const summary = document.querySelector("#pay-summary");
@@ -90,6 +100,10 @@ if (typeof document !== "undefined") (async () => {
   if (!defaultSelected) document.querySelector("#selection-hint").textContent = "Select any entry fees to add to your donation.";
   const people = new Map();
   const selected = new Set();
+  const partials = new Map();
+  const returnEntries = new Map();
+  let returnState;
+  let returnLivemode;
   const requests = new Map();
   let searchSequence = 0;
   let searchTimer;
@@ -97,7 +111,9 @@ if (typeof document !== "undefined") (async () => {
   let refreshTimer;
   const money = (cents) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
   const entryKey = (playerId, entry) => JSON.stringify([playerId, entry.event, entry.date]);
-  const eligible = (entry) => Number.isSafeInteger(entry.balanceCents) && entry.balanceCents > 0 && !entry.review && !entry.pending && !entry.testPending;
+  const paymentState = (playerId, entry) => returnEntries.get(entryKey(playerId, entry))?.status;
+  const eligible = (entry, playerId) => Number.isSafeInteger(entry.balanceCents) && entry.balanceCents > 0
+    && !entry.review && !entry.pending && !entry.testPending && !["pending", "review"].includes(paymentState(playerId, entry));
   const resetCheckout = () => {
     revision++;
     checkoutRequestId = crypto.randomUUID();
@@ -131,15 +147,15 @@ if (typeof document !== "undefined") (async () => {
       return null;
     }
   }
-  const post = async (fields, quiet = false) => networkActivity(quiet || fields.action === "paymentPlayers" ? null
+  const post = async (fields, quiet = false, authoritative = false) => networkActivity(quiet || fields.action === "paymentPlayers" ? null
     : fields.action === "createPaymentCheckout" ? "Opening Stripe checkout"
     : "Loading entry balances", async () => {
-    const published = await readPublishedBalances(fields);
+    const published = authoritative ? null : await readPublishedBalances(fields);
     if (published) return published;
     const response = await fetch(ENDPOINT, { method: "POST", body: new URLSearchParams(fields) });
     if (!response.ok) throw new Error("The payment service could not be reached. Please try again.");
     const data = await response.json();
-    if (!data.ok) throw new Error(data.error || "The request could not be completed. Please ask the tournament director.");
+    if (!data.ok) throw Object.assign(new Error(data.error || "The request could not be completed. Please ask the tournament director."), { code: data.code });
     return data;
   });
   function setActivePlayer(index) {
@@ -194,32 +210,41 @@ if (typeof document !== "undefined") (async () => {
     }
   }
   function selectedEntries() {
-    return [...people.values()].flatMap((person) => person.entries.filter((entry) => eligible(entry) && selected.has(entryKey(person.id, entry)))
-      .map((entry) => ({ ...entry, id: person.id, playerName: person.name })));
+    return [...people.values()].flatMap(person => person.entries.flatMap(entry => {
+      const key = entryKey(person.id, entry);
+      if (!selected.has(key) || !eligible(entry, person.id)) return [];
+      const partial = partials.get(key);
+      return [{ ...entry, id: person.id, ...(partial ? ClubPayments.partialAmount(partial.value, entry.balanceCents) : { cents: entry.balanceCents }),
+        ...(partial ? { expectedBalanceCents: entry.balanceCents } : {}) }];
+    }));
   }
   function updateTotal() {
-    const entries = selectedEntries(), amount = entries.reduce((total, entry) => total + entry.balanceCents, giftTotal());
-    selectedTotal.textContent = giftTotal() ? `Checkout total: ${money(amount)} including ${money(giftTotal())} in designated gifts before fees.` : `${entries.length} selected ${entries.length === 1 ? "entry" : "entries"}: ${money(amount)}.`;
+    const entries = selectedEntries(), invalid = entries.some(entry => entry.error);
+    const amount = entries.reduce((total, entry) => total + (entry.cents || 0), giftTotal());
+    selectedTotal.textContent = invalid ? "Check the highlighted payment amounts."
+      : giftTotal() ? `Checkout total: ${money(amount)} including ${money(giftTotal())} in designated gifts before fees.` : `${entries.length} selected ${entries.length === 1 ? "entry" : "entries"}: ${money(amount)}.`;
     const available = config.enabled && config.dynamicCheckout?.enabled;
-    review.disabled = checkoutPending || !available || !amount || inputs.some(i => !i.disabled && !i.validity.valid);
+    review.disabled = checkoutPending || !available || invalid || !amount || inputs.some(i => !i.disabled && !i.validity.valid);
     review.setAttribute("aria-busy", String(checkoutPending));
-    review.textContent = checkoutPending ? "Opening secure checkout..." : amount
+    review.textContent = checkoutPending ? "Opening secure checkout..." : invalid ? "Check payment amounts" : amount
       ? `${config.livemode ? "Pay" : "Test pay"} ${money(amount)} on Stripe` : "Select entries to pay";
-    const allEntries = [...people.values()].flatMap(person => person.entries);
+    const allEntries = [...people.values()].flatMap(person => person.entries.map(entry => ({
+      ...entry, payable: eligible(entry, person.id), returnStatus: paymentState(person.id, entry),
+    })));
     document.querySelector("#pay-cart-status").textContent = !available
       ? "Online checkout is unavailable. You can still view balances; please arrange payment with the tournament director."
       : giftTotal() ? "" : !people.size ? "Find a player above to load unpaid entries."
       : entries.length ? ""
-      : allEntries.some(eligible) ? "Select at least one entry to pay."
-      : allEntries.some(entry => entry.pending || entry.testPending) ? "Payment pending verification. Do not pay again; contact the tournament director if it remains pending."
-      : allEntries.some(entry => entry.review) ? "Ask the tournament director to review these entries."
+      : allEntries.some(entry => entry.payable) ? "Select at least one entry to pay."
+      : allEntries.some(entry => entry.pending || entry.testPending || entry.returnStatus === "pending") ? "Payment pending verification. Do not pay again; contact the tournament director if it remains pending."
+      : allEntries.some(entry => entry.review || entry.returnStatus === "review") ? "Ask the tournament director to review these entries."
       : allEntries.some(entry => entry.balanceCents === null) ? "Fees are not set yet. Ask the tournament director."
       : "Nothing to pay for these players.";
   }
   review.addEventListener("click", async () => {
-    const entries = selectedEntries();
-    if (checkoutPending || !config.enabled || !config.dynamicCheckout?.enabled || (!entries.length && !giftTotal()) || inputs.some(i => !i.disabled && !i.validity.valid)) return;
-    const amount = entries.reduce((n, entry) => n + entry.balanceCents, giftTotal());
+    const entries = selectedEntries(), donations = gifts();
+    if (review.disabled || entries.some(entry => entry.error)) return;
+    const amount = entries.reduce((n, entry) => n + entry.cents, donations.reduce((n, gift) => n + gift.amount, 0));
     checkout.hidden = true;
     checkout.removeAttribute("href");
     const version = revision;
@@ -228,9 +253,12 @@ if (typeof document !== "undefined") (async () => {
     summary.textContent = `Preparing secure ${config.livemode ? "payment" : "test checkout"} for ${money(amount)}...`;
     status.textContent = "Checking the selected entry balance…";
     try {
-      const result = await post({ action: "createPaymentCheckout", requestId: checkoutRequestId, ...(giftTotal() ? {donations:JSON.stringify(gifts())} : {}), entries: JSON.stringify(entries.map(({ id, event, date }) => ({ id, event, date }))) });
-      const url = ClubPayments.verifiedCheckout(result, config, amount, entries.length + gifts().length);
+      const lines = entries.map(({ id, event, date, cents, expectedBalanceCents }) => ({
+        id, event, date, ...(expectedBalanceCents === undefined ? {} : { amountCents: cents, expectedBalanceCents }),
+      }));
+      const result = await post({ action: "createPaymentCheckout", requestId: checkoutRequestId, ...(donations.length ? {donations:JSON.stringify(donations)} : {}), entries: JSON.stringify(lines) });
       if (version !== revision) return;
+      const url = ClubPayments.verifiedCheckout(result, config, amount, entries.length + donations.length);
       summary.textContent = `Opening ${config.livemode ? "secure" : "test"} checkout for ${money(amount)}.`;
       checkout.href = url;
       checkout.textContent = `Open ${config.livemode ? "secure" : "test"} Stripe checkout: ${money(amount)}`;
@@ -239,6 +267,16 @@ if (typeof document !== "undefined") (async () => {
       checkout.click();
     } catch (error) {
       if (version === revision) {
+        if (error.code === "stale_balance") {
+          for (const entry of entries) {
+            const key = entryKey(entry.id, entry);
+            selected.delete(key);
+            partials.delete(key);
+          }
+          resetCheckout();
+          await loadBalanceBatch([...new Set(entries.map(entry => entry.id))], false, status, true);
+          renderBalances();
+        }
         status.textContent = error.message;
         summary.textContent = error.message;
         summary.scrollIntoView({ block: "center" });
@@ -251,6 +289,7 @@ if (typeof document !== "undefined") (async () => {
       requests.set(player.id, Symbol());
       people.delete(player.id);
       for (const key of selected) if (JSON.parse(key)[0] === player.id) selected.delete(key);
+      for (const key of partials.keys()) if (JSON.parse(key)[0] === player.id) partials.delete(key);
       resetCheckout();
       if (id.value.trim() === player.id) id.value = "";
       status.textContent = `${playerName(player)} is no longer saved on this device or included in this payment.`;
@@ -258,20 +297,68 @@ if (typeof document !== "undefined") (async () => {
       renderBalances();
     }, id);
   }
+  function partialControl(entry, key, labelText) {
+    const box = Object.assign(document.createElement("div"), { className: "pay-part", hidden: !selected.has(key) });
+    const toggle = Object.assign(document.createElement("button"), { type: "button", className: "td-action" });
+    const field = document.createElement("div");
+    const label = Object.assign(document.createElement("label"), { textContent: "Amount in dollars" });
+    const amount = Object.assign(document.createElement("input"), { type: "text", inputMode: "decimal", maxLength: 16, autocomplete: "off" });
+    amount.style.width = "100%";
+    amount.style.height = "auto";
+    amount.setAttribute("aria-label", `Amount in dollars for ${labelText}`);
+    const details = Object.assign(document.createElement("p"), { id: `pay-part-details-${crypto.randomUUID()}` });
+    details.setAttribute("role", "status");
+    amount.setAttribute("aria-describedby", details.id);
+    label.append(amount);
+    field.append(label, details);
+    box.append(toggle, field);
+    function update() {
+      const partial = partials.get(key);
+      field.hidden = !partial;
+      toggle.textContent = partial ? "Pay full balance" : "Pay part";
+      toggle.setAttribute("aria-label", `${toggle.textContent} for ${labelText}`);
+      if (!partial) return;
+      const { cents, error } = ClubPayments.partialAmount(partial.value, entry.balanceCents);
+      amount.setAttribute("aria-invalid", String(Boolean(error)));
+      details.textContent = error || `Pay now ${money(cents)}. Remaining after payment ${money(entry.balanceCents - cents)}.`;
+    }
+    amount.value = partials.get(key)?.value || "";
+    amount.addEventListener("input", () => {
+      partials.get(key).value = amount.value;
+      resetCheckout();
+      update();
+      updateTotal();
+    });
+    toggle.addEventListener("click", () => {
+      if (partials.has(key)) partials.delete(key);
+      else {
+        amount.value = (entry.balanceCents / 100).toFixed(2);
+        partials.set(key, { value: amount.value });
+      }
+      resetCheckout();
+      update();
+      updateTotal();
+      if (!field.hidden) { amount.focus(); amount.select(); }
+    });
+    update();
+    return box;
+  }
   function renderBalances() {
+    document.querySelector("#pay-part-hint").hidden = !config.enabled || !config.dynamicCheckout?.enabled
+      || config.dynamicCheckout.partialPayments !== true;
     balances.replaceChildren();
     for (const data of people.values()) {
       const group = document.createElement("section");
       group.dataset.player = data.id;
       if (data.id === requestedId) group.setAttribute("aria-label", "Player from payment link");
       group.append(Object.assign(document.createElement("h3"), { textContent: `${data.id === requestedId ? "Player from your payment link: " : ""}${data.name || data.id} (${data.id})` }));
-      if (!data.entries.some(entry => entry.balanceCents !== 0)) group.append(Object.assign(document.createElement("p"), { textContent: "No unpaid entries for this player." }));
-      const visible = data.entries.filter(entry => entry.balanceCents !== 0);
+      const visible = data.entries.filter(entry => entry.balanceCents !== 0 || ["pending", "review"].includes(paymentState(data.id, entry)));
+      if (!visible.length) group.append(Object.assign(document.createElement("p"), { textContent: "No unpaid entries for this player." }));
       if (visible.length) {
         const table = Object.assign(document.createElement("table"), { className: "pay-entries" });
         table.append(Object.assign(document.createElement("caption"), { className: "visually-hidden", textContent: `Unpaid entries for ${data.name || data.id}` }));
         const header = table.createTHead().insertRow();
-        for (const text of ["Pay", "Event", "Date", "Amount"]) {
+        for (const text of ["Pay", "Event", "Date", "Balance"]) {
           const th = Object.assign(document.createElement("th"), { textContent: text });
           th.scope = "col";
           header.append(th);
@@ -281,23 +368,32 @@ if (typeof document !== "undefined") (async () => {
           const row = body.insertRow();
           row.className = "pay-entry";
           const selection = row.insertCell();
-          if (eligible(entry)) {
-            const key = entryKey(data.id, entry);
+          const event = document.createElement("th");
+          event.scope = "row";
+          event.textContent = entry.name;
+          const returnStatus = paymentState(data.id, entry);
+          if (entry.pending || entry.testPending || returnStatus === "pending") event.append(Object.assign(document.createElement("small"), { textContent: entry.testPending ? "Test payment pending verification" : "Payment pending verification" }));
+          if (entry.review || returnStatus === "review") event.append(Object.assign(document.createElement("small"), { textContent: "Needs review" }));
+          if (eligible(entry, data.id)) {
+            const key = entryKey(data.id, entry), label = `${entry.name}, ${entry.date}, for ${data.name || data.id}`;
             const checkbox = Object.assign(document.createElement("input"), { type: "checkbox", checked: selected.has(key) });
             checkbox.dataset.entry = key;
-            checkbox.setAttribute("aria-label", `Pay ${entry.name}, ${entry.date}, for ${data.name || data.id}`);
+            checkbox.setAttribute("aria-label", `Pay ${label}`);
+            let part;
+            const checkoutConfig = config.dynamicCheckout;
+            if (config.enabled && checkoutConfig?.enabled && checkoutConfig.partialPayments === true && entry.balanceCents >= 100
+                && (!checkoutConfig.partialPaymentEvent || checkoutConfig.partialPaymentEvent === entry.event)) {
+              part = partialControl(entry, key, label);
+              event.append(part);
+            }
             checkbox.addEventListener("change", () => {
               if (checkbox.checked) selected.add(key); else selected.delete(key);
+              if (part) part.hidden = !checkbox.checked;
               resetCheckout();
               updateTotal();
             });
             selection.append(checkbox);
           }
-          const event = document.createElement("th");
-          event.scope = "row";
-          event.textContent = entry.name;
-          if (entry.pending || entry.testPending) event.append(Object.assign(document.createElement("small"), { textContent: entry.testPending ? "Test payment pending verification" : "Payment pending verification" }));
-          if (entry.review) event.append(Object.assign(document.createElement("small"), { textContent: "Needs review" }));
           row.append(event);
           row.insertCell().textContent = entry.date;
           row.insertCell().textContent = entry.balanceCents === null ? "Not set" : money(entry.balanceCents);
@@ -313,9 +409,19 @@ if (typeof document !== "undefined") (async () => {
     clearTimeout(refreshTimer);
     const pending = [...people.values()].filter(person => person.entries.some(entry =>
       entry.balanceCents !== 0 && (entry.pending || entry.testPending)));
-    if (!pending.length) return;
+    const verifyReturn = returnState === "pending" || [...returnEntries.values()].some(entry => entry.status === "pending");
+    if (!pending.length && !verifyReturn) return;
     refreshTimer = setTimeout(async () => {
-      if (!document.hidden && !checkoutPending) await loadBalanceBatch(pending.map(person => person.id), true);
+      if (!document.hidden && !checkoutPending) {
+        if (verifyReturn) {
+          try {
+            const ids = await checkReturn();
+            if (ids.length) await loadBalanceBatch(ids, true, returned, true);
+            renderBalances();
+            showReturn();
+          } catch { /* A later refresh will retry verification. */ }
+        } else await loadBalanceBatch(pending.map(person => person.id), true);
+      }
       schedulePendingRefresh();
     }, 30000);
   }
@@ -326,26 +432,31 @@ if (typeof document !== "undefined") (async () => {
     }
     const previous = people.get(playerId);
     if (JSON.stringify(data) === JSON.stringify(previous)) return false;
-    const previousKeys = new Set(previous?.entries.map(entry => entryKey(playerId, entry)) || []);
-    const awaiting = new Set(previous?.entries.filter(entry => entry.pending).map(entry => entryKey(playerId, entry)) || []);
+    const previousEntries = new Map(previous?.entries.map(entry => [entryKey(playerId, entry), entry]));
+    for (const [key] of previousEntries) {
+      const current = data.entries.find(entry => entryKey(playerId, entry) === key);
+      if (partials.has(key) && (!current || current.balanceCents !== previousEntries.get(key).balanceCents || !eligible(current, playerId))) {
+        partials.delete(key);
+        if (selected.delete(key)) {
+          document.querySelector("#pay-balance-change").textContent = "An entry balance changed. Review the updated balance and select the entry again to pay.";
+        }
+      }
+      if (!current) selected.delete(key);
+    }
     for (const entry of data.entries) {
       const key = entryKey(playerId, entry);
-      if (!eligible(entry)) selected.delete(key);
-      else if (!previousKeys.has(key) && defaultSelected) selected.add(key);
-      if (awaiting.has(key) && entry.balanceCents === 0 && !entry.review) {
-        returned.hidden = false;
-        returned.textContent = "Payment confirmed.";
-      }
+      if (!eligible(entry, playerId)) selected.delete(key);
+      else if (!previousEntries.has(key) && defaultSelected && !returnEntries.has(key)) selected.add(key);
     }
     people.set(playerId, data);
     return true;
   }
-  async function loadBalanceBatch(ids, quiet = false, errorStatus = returned) {
+  async function loadBalanceBatch(ids, quiet = false, errorStatus = returned, authoritative = false) {
     if (!quiet) for (const id of ids) requests.set(id, Symbol());
     const tokens = ids.map(id => requests.get(id));
     let changed = false;
     try {
-      const result = await post({ action: "paymentBalances", ids: ids.join(",") }, quiet);
+      const result = await post({ action: "paymentBalances", ids: ids.join(",") }, quiet, authoritative);
       if (quiet && checkoutPending) return false;
       if (!Array.isArray(result.balances) || result.balances.length !== ids.length) throw new Error("Balances could not be verified.");
       ids.forEach((id, index) => {
@@ -557,7 +668,7 @@ if (typeof document !== "undefined") (async () => {
       defaultSelected = checked;
       for (const person of people.values()) for (const entry of person.entries) {
         const key = entryKey(person.id, entry);
-        if (checked && eligible(entry)) selected.add(key); else selected.delete(key);
+        if (checked && eligible(entry, person.id)) selected.add(key); else selected.delete(key);
       }
       resetCheckout();
       renderBalances();
@@ -586,6 +697,44 @@ if (typeof document !== "undefined") (async () => {
     if (/^\d{8}$/.test(playerId)) loadBalances(playerId, remember.querySelector("input").checked);
     else searchPlayers();
   });
+  async function checkReturn() {
+    const result = await post({ action: "returnPaymentCheckout", reference }, true);
+    const states = ["pending", "posted", "review"];
+    if (!Array.isArray(result.ids) || result.ids.length > 50 || result.ids.some(id => !/^\d{8}$/.test(id))
+        || (result.status !== undefined && (!states.includes(result.status) || !Array.isArray(result.entries)
+          || result.entries.some(entry => !result.ids.includes(entry.id) || typeof entry.event !== "string" || typeof entry.date !== "string"
+            || !Number.isSafeInteger(entry.amountCents) || entry.amountCents < 1 || !states.includes(entry.status)
+            || (entry.status === "posted" && (!Number.isSafeInteger(entry.balanceCents) || entry.balanceCents < 0)))))) {
+      throw new Error("Checkout entries could not be verified. Refresh the page to try again.");
+    }
+    returnEntries.clear();
+    for (const entry of result.entries || []) {
+      const key = entryKey(entry.id, entry);
+      returnEntries.set(key, entry);
+      partials.delete(key);
+      selected.delete(key);
+    }
+    returnState = result.status;
+    returnLivemode = result.livemode;
+    return [...new Set(result.ids)];
+  }
+  function showReturn() {
+    if (!returnState) return;
+    const messages = {
+      pending: "Payment pending verification. Wait for confirmation before paying again.",
+      posted: returnLivemode === false ? "Test payment verified. Entry balances are unchanged." : "Payment confirmed.",
+      review: "Payment needs review. Contact the tournament director before paying again.",
+    };
+    returned.textContent = messages[returnState];
+    if (returnLivemode === false) return;
+    for (const entry of returnEntries.values()) {
+      if (entry.status !== "posted") continue;
+      const person = people.get(entry.id);
+      const current = person?.entries.find(row => row.event === entry.event && row.date === entry.date);
+      const balance = entry.balanceCents;
+      returned.append(` ${person?.name || entry.id}, ${current?.name || entry.event} (${entry.date}): ${money(entry.amountCents)} posted. ${balance === 0 ? "Paid in full." : `${money(balance)} remaining.`}`);
+    }
+  }
   if (returnParams.has("returned")) returned.hidden = false;
   try {
     const response = await fetch("/stripe-payment-links.json", { cache: "no-store" });
@@ -597,17 +746,12 @@ if (typeof document !== "undefined") (async () => {
   showSavedPlayers();
   const ids = savedPlayers().map((player) => player.id);
   if (/^\d{8}$/.test(requestedId || "") && !ids.includes(requestedId)) ids.unshift(requestedId);
-  const reference = returnParams.get("checkout");
   let returnedIds = [];
   if (returnParams.has("returned") && /^[a-zA-Z0-9_-]{16,100}$/.test(reference || "")) {
     const instructions = returned.textContent;
     returned.textContent = "Checking your Stripe checkout…";
     try {
-      const result = await post({ action: "returnPaymentCheckout", reference }, true);
-      if (!Array.isArray(result.ids) || result.ids.length > 50 || result.ids.some(id => !/^\d{8}$/.test(id))) {
-        throw new Error("Checkout entries could not be verified. Refresh the page to try again.");
-      }
-      returnedIds = [...new Set(result.ids)];
+      returnedIds = await checkReturn();
       returned.textContent = instructions;
     } catch (error) { returned.textContent = error.message; }
   }
@@ -619,13 +763,14 @@ if (typeof document !== "undefined") (async () => {
       status.textContent = loading;
       const batches = [];
       for (let start = 0; start < initialIds.length; start += 50) {
-        batches.push(loadBalanceBatch(initialIds.slice(start, start + 50), false, status));
+        batches.push(loadBalanceBatch(initialIds.slice(start, start + 50), false, status, Boolean(returnState)));
       }
       await Promise.all(batches);
       if (status.textContent === loading) status.textContent = "";
     }
     id.value = requestedId || returnedIds[0] || ids[0];
   } else { renderBalances(); status.textContent = "Find a player by name or US Chess ID to start."; }
+  showReturn();
   if (requestedId && ENDPOINT) startTdPayments().catch(() => {});
   followPaymentChanges();
 })();

@@ -1253,7 +1253,7 @@ function createEvent(p) {
 
 function createPaymentCheckout(p) {
   let stage = "configuration", validationError;
-  const reject = (message) => { validationError = { error: message }; throw validationError; };
+  const reject = (message, code) => { validationError = code ? { error: message, code } : { error: message }; throw validationError; };
   try {
     if (!underLimit()) return { error: "Too many requests. Try again in a minute." };
     const config = stripeConfig();
@@ -1272,29 +1272,49 @@ function createPaymentCheckout(p) {
     try {
       stage = "basket-storage";
       const tab = stripeBaskets_();
+      const reference = String(p.requestId || "");
+      if (!/^[a-zA-Z0-9_-]{16,100}$/.test(reference)) reject("Invalid checkout request. Reload the page.");
+      const old = tab.rows.find((r) => r[tab.col.Reference] === reference);
       stage = "balances";
-      const { rows, col } = readEntries_(), book = readPayments_(), seen = new Set(), pendingTokens = stripeCardPendingTokens(book);
+      const { rows, col } = readEntries_(), book = readPayments_(), seen = new Set(), tokens = new Set(), pendingTokens = stripeCardPendingTokens(book);
       for (const token of stripeBasketPendingTokens(tab, book, config.livemode)) pendingTokens.add(token);
+      if (!config.livemode) for (const token of stripeCardPendingTokens(book, undefined, false)) pendingTokens.add(token);
+      const ledger = ledgerByToken(book);
       const allocations = requested.map((item) => {
+        if (!item || typeof item !== "object") reject("Invalid entry selection.");
         const key = JSON.stringify([item.id, item.event, item.date]);
         if (seen.has(key) || !/^\d{8}$/.test(String(item.id || ""))) reject("Invalid or duplicate entry selection.");
         seen.add(key);
         const matches = rows.filter((r) => r[col["US Chess ID"]] === item.id && r[col.Event] === item.event && r[col.Date] === item.date && active(r[col.Status]));
         if (matches.length !== 1) reject("A selected registration changed. Reload balances.");
-        const r = matches[0], balance = stripeBalance(r, col, book);
+        const r = matches[0], balance = stripeBalance(r, col, book, undefined, ledger);
+        if (!r[col.Token] || tokens.has(r[col.Token])) reject("Invalid or duplicate entry selection.");
+        tokens.add(r[col.Token]);
         if (pendingTokens.has(r[col.Token])) reject("A payment for these entries is pending verification. Check your Stripe receipt before trying again.");
-        if (balance.review || !Number.isSafeInteger(balance.balanceCents) || balance.balanceCents <= 0 || r[col["Rating fee"]] === "") reject("A selected balance needs review. Reload balances.");
-        const held = ledgerByToken(book)[r[col.Token]] || { rating: 0 };
-        return { token: r[col.Token], party: partyOf(r, col), amount: balance.balanceCents,
-          rating: Math.min(balance.balanceCents, Math.max(0, cents(r[col["Rating fee"]]) - held.rating)) };
+        if (balance.review || !Number.isSafeInteger(balance.balanceCents)) reject("A selected balance needs review. Reload balances.");
+        const hasChoice = Object.prototype.hasOwnProperty.call(item, "amountCents")
+          || Object.prototype.hasOwnProperty.call(item, "expectedBalanceCents");
+        const amount = hasChoice ? item.amountCents : balance.balanceCents;
+        if (hasChoice) {
+          if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(item.expectedBalanceCents)
+              || amount <= 0 || item.expectedBalanceCents <= 0) reject("Enter a valid payment amount in whole cents.");
+          if (item.expectedBalanceCents !== balance.balanceCents) reject("A selected balance changed. Reload balances and review the payment amount.", "stale_balance");
+          const remainder = balance.balanceCents - amount;
+          if (remainder < 0) reject("A payment cannot exceed the current balance.");
+          if (remainder > 0 && (config.dynamicCheckout.partialPayments !== true
+              || config.dynamicCheckout.partialPaymentEvent && config.dynamicCheckout.partialPaymentEvent !== item.event)) reject("Partial payments are not enabled for this event.");
+          if (remainder > 0 && (amount < 50 || remainder < 50)) reject("A partial payment and the remaining balance must each be at least $0.50.");
+        }
+        if (amount <= 0) reject("A selected balance changed. Reload balances.");
+        const held = ledger[r[col.Token]] || { rating: 0 };
+        return { token: r[col.Token], party: partyOf(r, col), amount,
+          rating: Math.min(amount, Math.max(0, cents(r[col["Rating fee"]]) - held.rating)),
+          ...(hasChoice ? { startingBalance: balance.balanceCents } : {}) };
       });
       allocations.push(...gifts);
       const amount = allocations.reduce((n, a) => n + a.amount, 0);
       if (!Number.isSafeInteger(amount) || amount < 50 || amount > 99999999) reject("The selected total is outside the supported checkout range.");
-      const reference = String(p.requestId || "");
-      if (!/^[a-zA-Z0-9_-]{16,100}$/.test(reference)) reject("Invalid checkout request. Reload the page.");
       stage = "basket-storage";
-      const old = tab.rows.find((r) => r[tab.col.Reference] === reference);
       if (old && (old[tab.col.Mode] !== String(config.livemode) || old[tab.col.Allocations] !== JSON.stringify(allocations))) reject("Balances changed. Reload the page before checkout.");
       if (old && old[tab.col.URL]) return { ok: true, checkoutUrl: old[tab.col.URL], amount, currency: "usd", livemode: config.livemode, count: allocations.length };
       if (old && !old[tab.col["Checkout request"]]) reject("This checkout started before an update. Reload this page and try again.");
@@ -3376,20 +3396,45 @@ function returnPaymentCheckout(p) {
   try {
     const config = stripeConfig(), { rows, col, sheet } = stripeBaskets_();
     const index = rows.findIndex(r => r[col.Reference] === reference && r[col.Mode] === String(config.livemode));
-    const basket = rows[index], id = basket?.[col.Session];
-    if (!/^cs_(live|test)_[A-Za-z0-9]+$/.test(id || "")) return { error: "Checkout reference could not be verified." };
-    const ids = [...new Set(JSON.parse(basket[col.Allocations]).filter(a => !a.fund).map(a => a.party["US Chess ID"]))];
-    if (ids.some(id => !/^\d{8}$/.test(id))) return { error: "Checkout reference could not be verified." };
-    if (basket[col["Returned paid"]] !== "yes") {
+    const basket = rows[index], id = basket?.[col.Session], test = !config.livemode;
+    const items = basket && stripeBasketItems_(basket[col.Allocations], Number(basket[col.Amount]));
+    if (!/^cs_(live|test)_[A-Za-z0-9]+$/.test(id || "") || !items) return { error: "Checkout reference could not be verified." };
+    const allocations = items.filter(a => !a.fund), book = readPayments_();
+    const credits = book.rows.filter(r => r["Stripe session"] === id);
+    const sandbox = test && readTab_("Stripe test payments", ["Session", "Intent", "Amount", "Reference", "Kind"]);
+    const postedTest = test && sandbox.rows.some(r => r[sandbox.col.Session] === id
+      && r[sandbox.col.Reference] === reference && Number(r[sandbox.col.Amount]) === Number(basket[col.Amount])
+      && r[sandbox.col.Kind] === "basket");
+    const posted = a => test ? postedTest : credits.filter(r => r.Token === a.token).length === 1
+      && credits.some(r => stripeBasketCreditMatches_(r, a, id));
+    let paymentIntentId = "";
+    if ((basket[col["Returned paid"]] !== "yes" && !postedTest && !(allocations.length && allocations.every(posted)))
+        || (!test && !allocations.length)) {
       const session = stripeCardRequest(`checkout/sessions/${id}`, stripeCardSecret(config));
       if (session.id !== id || session.client_reference_id !== reference || session.livemode !== config.livemode
           || session.metadata?.lccc_checkout !== "basket_v1" || session.mode !== "payment" || session.currency !== "usd"
           || session.amount_total !== Number(basket[col.Amount]) || session.status !== "complete" || session.payment_status !== "paid") {
         return { error: "Stripe has not confirmed this checkout. Check your receipt before trying again." };
       }
+      paymentIntentId = session.payment_intent;
       sheet.getRange(index + 2, col["Returned paid"] + 1).setNumberFormat("@").setValue("yes");
     }
-    return { ok: true, ids };
+    const history = readTab_(test ? "Stripe test review" : "Stripe review", ["Session", "Reason", "Recorded", "Snapshot", "Resolution"]);
+    const inReview = history.rows.some(r => r[history.col.Session] === id && r[history.col.Resolution] !== "resolved");
+    const registrations = allocations.length ? readEntries_() : null;
+    const entries = allocations.map(a => {
+      const { col, rows } = registrations;
+      const row = rows.find(r => r[col.Token] === a.token && active(r[col.Status]));
+      const balance = row ? stripeBalance(row, col, book) : { balanceCents: null, review: true };
+      const status = inReview || balance.review ? "review" : posted(a) ? "posted" : "pending";
+      return { id: a.party["US Chess ID"], event: a.party.Event, date: a.party.Date, amountCents: a.amount,
+        balanceCents: balance.balanceCents, status };
+    });
+    const giftJournal = !test && !allocations.length && /^pi_[A-Za-z0-9_]+$/.test(paymentIntentId || "")
+      ? firebase_("get", financePaths(true).journal + "/" + financeKey({ paymentIntentId })) : null;
+    const allPosted = allocations.length ? entries.every(e => e.status === "posted") : postedTest || giftJournal && !giftJournal.pending;
+    const status = inReview || entries.some(e => e.status === "review") ? "review" : allPosted ? "posted" : "pending";
+    return { ok: true, ids: [...new Set(entries.map(e => e.id))], livemode: config.livemode, status, entries };
   } catch { return { error: "Checkout status is unavailable. Check your Stripe receipt and refresh this page." }; }
   finally { lock.releaseLock(); }
 }
@@ -4152,7 +4197,9 @@ function stripeBasketPendingTokens(tab, book, livemode, sandbox) {
     try { allocations = JSON.parse(row[col.Allocations]); } catch { continue; }
     if (!Array.isArray(allocations)) continue;
     for (const a of allocations) {
-      if (a?.token && !book.rows.some(r => r.Token === a.token && r["Stripe session"] === session)) pending.add(a.token);
+      if (!a?.token) continue;
+      const credits = livemode ? book.rows.filter(r => r.Token === a.token && r["Stripe session"] === session) : [];
+      if (credits.length !== 1 || credits[0].Type !== "payment" || cents(credits[0].Received) !== a.amount) pending.add(a.token);
     }
   }
   return pending;
@@ -4371,6 +4418,29 @@ function stripeImport_(record, config) {
   return { sessionId: record.sessionId, status: "imported" };
 }
 
+function stripeBasketItems_(serialized, amount) {
+  let items;
+  try { items = JSON.parse(serialized); } catch { return null; }
+  if (!Array.isArray(items) || !items.length || items.some(a => !a || typeof a !== "object")) return null;
+  const allocations = items.filter(a => !a.fund);
+  if (!validGifts(items.filter(a => a.fund)) || new Set(allocations.map(a => a.token)).size !== allocations.length
+      || allocations.some(a => typeof a.token !== "string" || !a.token || !a.party || !/^\d{8}$/.test(a.party["US Chess ID"])
+        || typeof a.party.Event !== "string" || typeof a.party.Date !== "string" || typeof a.party.Name !== "string"
+        || !Number.isSafeInteger(a.amount) || a.amount <= 0 || !Number.isSafeInteger(a.rating) || a.rating < 0 || a.rating > a.amount
+        || (a.startingBalance !== undefined && (!Number.isSafeInteger(a.startingBalance) || a.startingBalance < a.amount
+          || (a.startingBalance > a.amount && (a.amount < 50 || a.startingBalance - a.amount < 50)))))
+      || items.reduce((n, a) => n + a.amount, 0) !== amount) return null;
+  return items;
+}
+
+function stripeBasketCreditMatches_(row, allocation, session, intent) {
+  return row.Token === allocation.token && row["Stripe session"] === session && /^pi_[A-Za-z0-9_]+$/.test(row["Stripe intent"] || "")
+    && (!intent || row["Stripe intent"] === intent) && row.Type === "payment" && row.Method === "card"
+    && Object.keys(allocation.party).every(key => row[key] === allocation.party[key])
+    && cents(row.Received) === allocation.amount && cents(row["Rating fee"]) === allocation.rating
+    && cents(row["Entry fee"]) === allocation.amount - allocation.rating;
+}
+
 function stripeImportBasket_(record, config) {
   const test = !config.livemode, review = (reason) => stripeReview(record, reason, test);
   if (!config.dynamicCheckout?.enabled || record.kind !== "entry" || record.paymentLinkId || record.currency !== "usd"
@@ -4385,13 +4455,44 @@ function stripeImportBasket_(record, config) {
   const basket = matches[0];
   if (basket[tab.col.Mode] !== String(config.livemode) || Number(basket[tab.col.Amount]) !== record.amountCents
       || (basket[tab.col.Session] && basket[tab.col.Session] !== record.sessionId)) return review("Basket session or amount mismatch");
-  const items = JSON.parse(basket[tab.col.Allocations]);
+  const items = stripeBasketItems_(basket[tab.col.Allocations], record.amountCents);
+  if (!items) return review("Invalid basket allocation");
   const allocations = items.filter(a => !a.fund), gifts = items.filter(a => a.fund), book = readPayments_(), { rows, col, sheet } = readEntries_();
-  if (!validGifts(gifts) || !items.length || new Set(allocations.map(a => a.token)).size !== allocations.length || allocations.some(a => !a.token || !a.party || !Number.isSafeInteger(a.amount) || a.amount <= 0 || !Number.isSafeInteger(a.rating) || a.rating < 0 || a.rating > a.amount) || items.reduce((n,a) => n+a.amount,0) !== record.amountCents) return review("Invalid basket allocation");
+  const row = tab.rows.indexOf(basket) + 2;
+  if (!basket[tab.col.Session]) tab.sheet.getRange(row, tab.col.Session + 1).setNumberFormat("@").setValue(record.sessionId);
+  if (basket[tab.col["Returned paid"]] !== "yes") tab.sheet.getRange(row, tab.col["Returned paid"] + 1).setNumberFormat("@").setValue("yes");
+  const flagReview = reason => {
+    if (!test) rows.forEach((r, index) => {
+      const date = r[col.Date];
+      const affected = allocations.some(a => {
+        if (a.token === r[col.Token]) return true;
+        if (a.party.Event !== r[col.Event] || a.party["US Chess ID"] !== r[col["US Chess ID"]]) return false;
+        const original = a.party.Date;
+        return date === original || Boolean(date && date.slice(0, 7) === original.slice(0, 7)
+          && (date.length === 7 || original.length === 7));
+      });
+      if (affected && !r[col["Payment review"]]) {
+        sheet.getRange(index + 2, col["Payment review"] + 1).setNumberFormat("@").setValue(reason);
+      }
+    });
+    return review(reason);
+  };
+  if (Number.isSafeInteger(record.feeCents)) settleFinance_(record, gifts, config);
+  const prior = book.rows.filter((r) => r["Stripe session"] === record.sessionId || r["Stripe intent"] === record.paymentIntentId);
+  const history = readTab_(test ? "Stripe test review" : "Stripe review", ["Session", "Reason", "Recorded", "Snapshot", "Resolution"]);
+  const reviews = history.rows.filter(r => r[history.col.Session] === record.sessionId);
+  const reversalReason = "Basket refund/dispute requires reconciliation";
+  if (record.refundCents || record.disputed || reviews.some(r => r[history.col.Reason] === reversalReason)) {
+    const snapshot = JSON.stringify({ refundCents: record.refundCents, disputed: record.disputed });
+    if (reviews.some(r => r[history.col.Reason] === reversalReason && r[history.col.Snapshot] === snapshot
+        && r[history.col.Resolution] === "resolved")) return { sessionId: record.sessionId, status: "duplicate" };
+    return flagReview(reversalReason);
+  }
+  const conflict = reviews.find(r => ["Basket ledger allocation mismatch", "Basket registration changed", "Basket balance changed"].includes(r[history.col.Reason]));
+  if (conflict) {
+    return { sessionId: record.sessionId, status: conflict[history.col.Resolution] === "resolved" ? "duplicate" : "review" };
+  }
   if (gifts.length && !Number.isSafeInteger(record.feeCents)) {
-    const row = tab.rows.indexOf(basket) + 2;
-    if (!basket[tab.col.Session]) tab.sheet.getRange(row, tab.col.Session + 1).setNumberFormat("@").setValue(record.sessionId);
-    if (basket[tab.col["Returned paid"]] !== "yes") tab.sheet.getRange(row, tab.col["Returned paid"] + 1).setNumberFormat("@").setValue("yes");
     const path = financePaths(config.livemode).journal + "/" + financeKey(record);
     if (!firebase_("get",path)) firebase_("put",path,{
       date:Utilities.formatDate(new Date(record.created*1000),TZ,"yyyy-MM-dd"),purpose:"Paid, awaiting Stripe processing fee",
@@ -4399,32 +4500,33 @@ function stripeImportBasket_(record, config) {
     });
     return {sessionId:record.sessionId,status:"pending"};
   }
-  if (Number.isSafeInteger(record.feeCents)) settleFinance_(record, gifts, config);
-  const prior = book.rows.filter((r) => r["Stripe session"] === record.sessionId || r["Stripe intent"] === record.paymentIntentId);
-  const history = readTab_(test ? "Stripe test review" : "Stripe review", ["Session", "Reason", "Recorded", "Snapshot", "Resolution"]);
-  if (record.refundCents || record.disputed || history.rows.some((r) => r[history.col.Session] === record.sessionId && r[history.col.Reason] === "Basket refund/dispute requires reconciliation")) {
-    const snapshot = JSON.stringify({ refundCents: record.refundCents, disputed: record.disputed });
-    if (history.rows.some((r) => r[history.col.Session] === record.sessionId && r[history.col.Snapshot] === snapshot && r[history.col.Resolution] === "resolved")) return { sessionId: record.sessionId, status: "duplicate" };
-    if (!test) rows.forEach((r,i) => { if (allocations.some((a) => a.token === r[col.Token] || (a.party.Event === r[col.Event] && a.party["US Chess ID"] === r[col["US Chess ID"]]))) sheet.getRange(i+2,col["Payment review"]+1).setNumberFormat("@").setValue("Stripe refund/dispute requires reconciliation"); });
-    return review("Basket refund/dispute requires reconciliation");
+  const sandbox = test && readTab_("Stripe test payments", ["Session", "Intent", "Amount", "Reference", "Kind"]);
+  if (sandbox) {
+    const c = sandbox.col;
+    const matches = sandbox.rows.filter(r => r[c.Session] === record.sessionId || r[c.Intent] === record.paymentIntentId);
+    if (matches.length) {
+      const saved = matches[0];
+      if (matches.length !== 1 || saved[c.Session] !== record.sessionId || saved[c.Intent] !== record.paymentIntentId
+          || saved[c.Kind] !== "basket" || saved[c.Reference] !== record.clientReferenceId || Number(saved[c.Amount]) !== record.amountCents) return flagReview("Basket ledger allocation mismatch");
+      return { sessionId: record.sessionId, status: "test" };
+    }
   }
   const pending = [];
   for (const a of allocations) {
     const existing = prior.filter((r) => r.Token === a.token);
     if (existing.length) {
-      if (existing.length !== 1 || existing[0]["Stripe session"] !== record.sessionId || existing[0]["Stripe intent"] !== record.paymentIntentId || existing[0].Type !== "payment" || existing[0].Method !== "card" || Object.keys(a.party).some(k => existing[0][k] !== a.party[k]) || cents(existing[0].Received) !== a.amount || cents(existing[0]["Rating fee"]) !== a.rating || cents(existing[0]["Entry fee"]) !== a.amount-a.rating) return review("Basket ledger allocation mismatch");
+      if (existing.length !== 1 || !stripeBasketCreditMatches_(existing[0], a, record.sessionId, record.paymentIntentId)) return flagReview("Basket ledger allocation mismatch");
       continue;
     }
     const found = rows.filter((r) => r[col.Token] === a.token);
-    if (found.length !== 1 || !active(found[0][col.Status]) || JSON.stringify(partyOf(found[0],col)) !== JSON.stringify(a.party)) return review("Basket registration changed");
+    if (found.length !== 1 || !active(found[0][col.Status]) || JSON.stringify(partyOf(found[0],col)) !== JSON.stringify(a.party)) return flagReview("Basket registration changed");
     const balance = stripeBalance(found[0],col,book);
-    if (balance.review || balance.balanceCents !== a.amount) return review("Basket balance changed");
+    if (balance.review || balance.balanceCents !== (a.startingBalance ?? a.amount)) return flagReview("Basket balance changed");
     pending.push(a);
   }
-  if (prior.some((r) => !allocations.some((a) => a.token === r.Token))) return review("Basket ledger allocation mismatch");
+  if (prior.some((r) => !allocations.some((a) => a.token === r.Token))) return flagReview("Basket ledger allocation mismatch");
   if (test) {
-    const sandbox = readTab_("Stripe test payments", ["Session", "Intent", "Amount", "Reference", "Kind"]);
-    if (!sandbox.rows.some((r) => r[sandbox.col.Session] === record.sessionId || r[sandbox.col.Intent] === record.paymentIntentId)) appendText(sandbox.sheet,sandbox.col,{ Session: record.sessionId, Intent: record.paymentIntentId, Amount: String(record.amountCents), Reference: record.clientReferenceId, Kind: "basket" });
+    appendText(sandbox.sheet,sandbox.col,{ Session: record.sessionId, Intent: record.paymentIntentId, Amount: String(record.amountCents), Reference: record.clientReferenceId, Kind: "basket" });
     return { sessionId: record.sessionId, status: "test" };
   }
   // Validate every pending allocation before appending any. A retry skips durable rows and repairs summaries.

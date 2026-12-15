@@ -280,7 +280,9 @@ test('hosted return verifies the exact basket and holds its entries until sync p
     assert.match(f.ctx.returnPaymentCheckout({ reference }).error, /has not confirmed/);
     assert.ok(balances().every(entry => !entry[pending]));
     payment_status = 'paid';
-    assert.deepEqual(plain(f.ctx.returnPaymentCheckout({ reference })), { ok: true, ids: ['12345678', '87654321'] });
+    const returned = plain(f.ctx.returnPaymentCheckout({ reference }));
+    assert.equal(returned.ok, true);
+    assert.deepEqual(returned.ids, ['12345678', '87654321']);
     assert.ok(f.ctx.returnPaymentCheckout({ reference }).ok);
     assert.equal(lookups, 2);
     assert.ok(balances().every(entry => entry[pending]));
@@ -351,7 +353,7 @@ test('basket creation refuses mode mismatch and duplicate selections before crea
   assert.match(f.ctx.createPaymentCheckout({}).error,/payment mode/);
   f.ctx.PropertiesService={getScriptProperties:()=>({getProperty:()=> 'sk_test_fixture'})};
   const e={id:'12345678',event:'chess',date:'2026-12-01'};
-  assert.match(f.ctx.createPaymentCheckout({entries:JSON.stringify([e,e])}).error,/duplicate/);
+  assert.match(f.ctx.createPaymentCheckout({requestId:'request_abcdefghijklmnop',entries:JSON.stringify([e,e])}).error,/duplicate/);
 });
 
 function paymentSearchFixture(people) {
@@ -450,11 +452,12 @@ test('checkout returns expected validation errors and malformed selection never 
   f.ctx.UrlFetchApp = { fetch() { throw Error('must not request Stripe'); } };
   assert.match(f.ctx.createPaymentCheckout({ entries: '{' }).error, /valid entries/);
   const entry = {id:'12345678',event:'chess',date:'2026-12-01'};
+  const request = {requestId:'request_abcdefghijklmnop',entries:JSON.stringify([entry])};
   f.entry['Rating fee'] = '';
-  assert.match(f.ctx.createPaymentCheckout({ entries: JSON.stringify([entry]) }).error, /balance needs review/);
+  assert.match(f.ctx.createPaymentCheckout(request).error, /balance needs review/);
   f.entry['Rating fee'] = '2.50';
   f.entry.Status = 'withdrawn';
-  assert.match(f.ctx.createPaymentCheckout({ entries: JSON.stringify([entry]) }).error, /registration changed/);
+  assert.match(f.ctx.createPaymentCheckout(request).error, /registration changed/);
 });
 
 test('unknown rating allocation flags authoritative balances and refuses checkout while explicit zero stays payable', () => {
@@ -799,4 +802,255 @@ test('finance-only role cannot sign in to the tournament desk', () => {
   f.ctx.tdList = () => [{emails:['finance@example.com'],role:'finance'}];
   assert.ok(f.ctx.signedInTd('token').error);
   assert.equal(f.ctx.signedInTd('token',['td','finance']).td.email,'finance@example.com');
+});
+
+function partialCheckoutFixture(testMode = false) {
+  const f = basketFixture(testMode);
+  f.tabs['Stripe checkout baskets'].length = 0;
+  f.config.dynamicCheckout.partialPayments = true;
+  f.ctx.clubEvents = () => ({});
+  const sessions = new Map(), posts = [], journal = new Map();
+  f.ctx.PropertiesService = { getScriptProperties: () => ({
+    getProperty: key => key === 'LCCC_STRIPE_SYNC_SECRET' ? 'a'.repeat(32) : testMode ? 'sk_test_fixture' : 'sk_live_fixture',
+  }) };
+  f.ctx.Utilities.computeDigest = input => [...String(input)].map(ch => ch.charCodeAt(0));
+  f.ctx.Utilities.DigestAlgorithm = { SHA_256: 1 };
+  f.ctx.firebase_ = (method, path, value) => {
+    if (method === 'get') return journal.get(path);
+    if (method === 'put') return journal.set(path, value);
+    assert.equal(method, 'patch');
+    for (const [key, item] of Object.entries(value)) {
+      if (item === null) journal.delete(key);
+      else journal.set(key, item);
+    }
+  };
+  f.ctx.UrlFetchApp = { fetch: (url, options) => {
+    let session;
+    if (options.method === 'post') {
+      posts.push(plain(options.payload));
+      const id = `cs_${testMode ? 'test' : 'live'}_partial${posts.length}`;
+      session = {
+        id, url: 'https://checkout.stripe.com/c/pay/' + id, livemode: !testMode,
+        mode: 'payment', currency: 'usd', status: 'complete', payment_status: 'paid',
+        client_reference_id: options.payload.client_reference_id,
+        amount_total: Number(options.payload['line_items[0][price_data][unit_amount]']),
+        metadata: { lccc_checkout: 'basket_v1' },
+      };
+      sessions.set(id, session);
+    } else {
+      assert.match(url, /checkout\/sessions\/cs_(live|test)_partial\d+$/);
+      session = sessions.get(url.split('/').at(-1));
+    }
+    return { getResponseCode: () => session ? 200 : 404, getContentText: () => JSON.stringify(session) };
+  } };
+  const first = { id: '12345678', event: 'chess', date: '2026-12-01' };
+  const second = { ...first, id: '87654321' };
+  const request = (entries, n = 1, donations = []) => ({
+    requestId: 'partial_abcdefghijklmnop_' + n, entries: JSON.stringify(entries), donations: JSON.stringify(donations),
+  });
+  const recordFor = params => {
+    const session = [...sessions.values()].find(s => s.client_reference_id === params.requestId);
+    assert.ok(session);
+    return { ...f.record, sessionId: session.id, paymentIntentId: 'pi_' + session.id,
+      clientReferenceId: params.requestId, amountCents: session.amount_total };
+  };
+  const sync = record => f.ctx.stripeSync({ syncSecret: 'a'.repeat(32), records: JSON.stringify([record]) }).results[0].status;
+  const balance = (id = first.id) => f.ctx.paymentBalances({ id }).entries[0];
+  const returned = params => plain(f.ctx.returnPaymentCheckout({ reference: params.requestId }));
+  return { ...f, first, second, secondEntry: f.second, posts, journal, request, recordFor, sync, balance, returned };
+}
+
+test('partial checkout posts $10 once and the same player can pay the remaining $7.50 in full', () => {
+  const f = partialCheckoutFixture();
+  const request = f.request([{ ...f.first, amountCents: 1000, expectedBalanceCents: 1750 }]);
+  assert.equal(f.ctx.createPaymentCheckout(request).amount, 1000);
+  assert.equal(f.ctx.createPaymentCheckout(request).amount, 1000);
+  assert.equal(f.posts.length, 1);
+  const pending = f.returned(request);
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.entries[0].balanceCents, 1750);
+  assert.equal(f.balance().pending, true);
+  assert.match(f.ctx.createPaymentCheckout(f.request([f.first], 2)).error, /pending/i);
+  const record = f.recordFor(request);
+  assert.equal(f.sync(record), 'imported');
+  assert.equal(f.sync(record), 'duplicate');
+  assert.equal(f.balance().balanceCents, 750);
+  assert.equal(f.balance().pending, false);
+  const posted = f.returned(request);
+  assert.deepEqual(posted.entries, [{ ...f.first, amountCents: 1000, balanceCents: 750, status: 'posted' }]);
+  assert.equal(posted.status, 'posted');
+  assert.ok(!JSON.stringify(posted).includes(f.entry.Token));
+  assert.equal(f.book.rows[0]['Rating fee'], '2.5');
+  assert.equal(f.book.rows[0]['Entry fee'], '7.5');
+  assert.equal(Number(f.entry.Paid), 10);
+
+  const remainder = f.request([f.first], 3);
+  assert.equal(f.ctx.createPaymentCheckout(remainder).amount, 750);
+  assert.equal(f.sync(f.recordFor(remainder)), 'imported');
+  assert.equal(f.returned(remainder).status, 'posted');
+  assert.equal(f.returned(remainder).entries[0].balanceCents, 0);
+  assert.equal(f.balance().balanceCents, 0);
+  assert.deepEqual(f.book.rows.map(row => row.Received), ['10', '7.5']);
+});
+
+test('partial checkout validates paired whole-cent choices and protects against stale or changed retries', () => {
+  const f = partialCheckoutFixture();
+  for (const choice of [
+    { amountCents: 1000 }, { expectedBalanceCents: 1750 },
+    ...[0, -1, 49, 50.5, 1751, 1701, '1000'].map(amountCents => ({ amountCents, expectedBalanceCents: 1750 })),
+    { amountCents: 1000, expectedBalanceCents: 1750.5 },
+  ]) assert.ok(f.ctx.createPaymentCheckout(f.request([{ ...f.first, ...choice }])).error, JSON.stringify(choice));
+  const partial = { ...f.first, amountCents: 1700, expectedBalanceCents: 1750 };
+  const stale = f.ctx.createPaymentCheckout(f.request([{ ...partial, expectedBalanceCents: 1800 }]));
+  assert.equal(stale.code, 'stale_balance');
+  assert.ok(f.ctx.createPaymentCheckout(f.request([f.first, partial])).error);
+  f.entry['Payment review'] = 'private review';
+  assert.ok(f.ctx.createPaymentCheckout(f.request([partial])).error);
+  f.entry['Payment review'] = '';
+  f.config.dynamicCheckout.partialPayments = false;
+  assert.ok(f.ctx.createPaymentCheckout(f.request([partial])).error);
+  assert.equal(f.posts.length, 0);
+  f.config.dynamicCheckout.partialPayments = true;
+  const request = f.request([partial]);
+  assert.equal(f.ctx.createPaymentCheckout(request).amount, 1700);
+  assert.ok(f.ctx.createPaymentCheckout(f.request([{ ...partial, amountCents: 1699 }])).error);
+  assert.equal(f.posts.length, 1);
+  f.config.dynamicCheckout.partialPayments = false;
+  assert.equal(f.sync(f.recordFor(request)), 'imported');
+  assert.equal(f.balance().balanceCents, 50);
+  assert.equal(f.ctx.createPaymentCheckout(f.request([f.first], 2)).amount, 50);
+});
+
+test('discounted entries can split again and each credit covers only the unpaid rating fee', () => {
+  const f = partialCheckoutFixture();
+  f.entry.Discount = '2.50';
+  for (const [i, amountCents, expectedBalanceCents, rating] of [[1, 50, 1500, '0.5'], [2, 400, 1450, '2'], [3, 1050, 1050, '0']]) {
+    const request = f.request([{ ...f.first, amountCents, expectedBalanceCents }], i);
+    assert.equal(f.ctx.createPaymentCheckout(request).amount, amountCents);
+    assert.equal(f.sync(f.recordFor(request)), 'imported');
+    assert.equal(f.returned(request).status, 'posted');
+    assert.equal(f.book.rows.at(-1)['Rating fee'], rating);
+    assert.equal(f.balance().balanceCents, expectedBalanceCents - amountCents);
+  }
+  assert.equal(Number(f.entry.Paid), 15);
+});
+
+test('the pilot event restricts partial requests while preserving full checkout and existing imports', () => {
+  const f = partialCheckoutFixture();
+  const partial = f.request([{ ...f.first, amountCents: 500, expectedBalanceCents: 1750 }]);
+  f.config.dynamicCheckout.partialPaymentEvent = 'another-event';
+  assert.ok(f.ctx.createPaymentCheckout(partial).error);
+  assert.equal(f.posts.length, 0);
+  assert.equal(f.ctx.createPaymentCheckout(f.request([f.first], 2)).amount, 1750);
+  f.config.dynamicCheckout.partialPaymentEvent = f.first.event;
+  assert.equal(f.ctx.createPaymentCheckout(partial).amount, 500);
+  f.config.dynamicCheckout.partialPaymentEvent = 'another-event';
+  assert.equal(f.sync(f.recordFor(partial)), 'imported');
+  assert.equal(f.balance().balanceCents, 1250);
+});
+
+test('legacy full checkout can combine a balance below $0.50 with another entry', () => {
+  const f = partialCheckoutFixture();
+  f.entry.Discount = '17.01';
+  assert.ok(f.ctx.createPaymentCheckout(f.request([f.first])).error);
+  const request = f.request([f.first, f.second], 2);
+  assert.equal(f.ctx.createPaymentCheckout(request).amount, 1299);
+  assert.equal(f.sync(f.recordFor(request)), 'imported');
+  assert.deepEqual(f.book.rows.map(row => row.Received), ['0.49', '12.5']);
+  assert.equal(f.balance().balanceCents, 0);
+});
+
+test('sandbox partial checkout verifies the return while preserving the live balance', () => {
+  const f = partialCheckoutFixture(true);
+  const request = f.request([{ ...f.first, amountCents: 1000, expectedBalanceCents: 1750 }]);
+  assert.equal(f.ctx.createPaymentCheckout(request).amount, 1000);
+  assert.equal(f.returned(request).status, 'pending');
+  assert.equal(f.balance().testPending, true);
+  assert.equal(f.balance().pending, false);
+  const record = f.recordFor(request);
+  assert.equal(f.sync(record), 'test');
+  assert.equal(f.sync(record), 'test');
+  const posted = f.returned(request);
+  assert.equal(posted.livemode, false);
+  assert.equal(posted.status, 'posted');
+  assert.equal(posted.entries[0].balanceCents, 1750);
+  assert.equal(f.balance().testPending, false);
+  assert.equal(f.balance().balanceCents, 1750);
+  assert.equal(f.book.rows.length, 0);
+  assert.equal(f.tabs['Stripe test payments'].length, 1);
+});
+
+test('mixed family checkout credits a partial and full entry plus one gift, even after an interrupted append', () => {
+  const f = partialCheckoutFixture();
+  f.secondEntry.Amount = '17.50';
+  const request = f.request([{ ...f.first, amountCents: 1000, expectedBalanceCents: 1750 }, f.second], 1, [{ fund: 'equipment', amount: 500 }]);
+  assert.equal(f.ctx.createPaymentCheckout(request).amount, 3250);
+  const record = { ...f.recordFor(request), feeCents: 125 };
+  const append = f.ctx.addPayment_;
+  let attempts = 0;
+  f.ctx.addPayment_ = (...args) => {
+    if (++attempts === 2) throw Error('interrupted append');
+    return append(...args);
+  };
+  assert.throws(() => f.sync(record), /interrupted append/);
+  assert.equal(f.book.rows.length, 1);
+  f.ctx.addPayment_ = append;
+  assert.equal(f.sync(record), 'imported');
+  assert.equal(f.sync(record), 'duplicate');
+  assert.deepEqual(f.book.rows.map(row => row.Received), ['10', '17.5']);
+  assert.equal(f.balance().balanceCents, 750);
+  assert.equal(f.balance(f.second.id).balanceCents, 0);
+  const lines = [...f.journal.values()].flatMap(value => value.lines || []);
+  assert.equal(lines.filter(line => line.fund === 'equipment' && line.donation > 0).length, 1);
+  assert.equal(lines.reduce((sum, line) => sum + line.gross - (line.fee || 0), 0), 3125);
+});
+
+test('a second payer changing one balance sends an entire partial basket to review', () => {
+  const f = partialCheckoutFixture();
+  const request = f.request([f.first, { ...f.second, amountCents: 500, expectedBalanceCents: 1250 }]);
+  assert.equal(f.ctx.createPaymentCheckout(request).amount, 2250);
+  const competing = f.request([{ ...f.second, amountCents: 250, expectedBalanceCents: 1250 }], 2);
+  assert.equal(f.ctx.createPaymentCheckout(competing).amount, 250);
+  assert.equal(f.sync(f.recordFor(competing)), 'imported');
+  assert.equal(f.sync(f.recordFor(request)), 'review');
+  assert.equal(f.book.rows.length, 1);
+  assert.equal(f.balance().balanceCents, 1750);
+  assert.equal(f.balance(f.second.id).balanceCents, 1000);
+  assert.equal(f.returned(request).status, 'review');
+});
+
+test('a balance conflict stays scoped to its date and polling respects private resolution', () => {
+  const f = partialCheckoutFixture();
+  Object.assign(f.secondEntry, { 'US Chess ID': f.first.id, Date: '2027-01-01' });
+  const request = f.request([{ ...f.first, amountCents: 1000, expectedBalanceCents: 1750 }]);
+  assert.equal(f.ctx.createPaymentCheckout(request).amount, 1000);
+  const record = f.recordFor(request);
+  f.entry.Discount = '1.00';
+  assert.equal(f.sync(record), 'review');
+  assert.ok(f.entry['Payment review']);
+  assert.ok(!f.secondEntry['Payment review']);
+  f.entry.Discount = '';
+  f.entry['Payment review'] = '';
+  assert.equal(f.sync(record), 'review');
+  f.tabs['Stripe review'][0][4] = 'resolved';
+  assert.equal(f.sync(record), 'duplicate');
+  assert.equal(f.book.rows.length, 0);
+  assert.ok(!f.entry['Payment review']);
+});
+
+test('refunds and disputes move a posted partial checkout to review and preserve the original credit', () => {
+  for (const reversal of [{ refundCents: 100 }, { disputed: true }]) {
+    const f = partialCheckoutFixture();
+    const request = f.request([{ ...f.first, amountCents: 1000, expectedBalanceCents: 1750 }]);
+    assert.equal(f.ctx.createPaymentCheckout(request).amount, 1000);
+    const record = f.recordFor(request);
+    assert.equal(f.sync(record), 'imported');
+    assert.equal(f.returned(request).status, 'posted');
+    assert.equal(f.sync({ ...record, ...reversal }), 'review');
+    assert.equal(f.sync({ ...record, ...reversal }), 'review');
+    assert.equal(f.returned(request).status, 'review');
+    assert.equal(f.balance().review, true);
+    assert.equal(f.book.rows.length, 1);
+    assert.equal(f.tabs['Stripe review'].length, 1);
+  }
 });

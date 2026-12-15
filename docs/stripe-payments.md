@@ -6,12 +6,49 @@ records only, returning at most 12 names and IDs after two typed characters. It
 never searches US Chess or private contacts. Historical registrants can be found
 even if they have no current balance. The existing registration Apps Script recalculates
 all balances, stores a private basket allocation, and creates one Stripe Checkout
-Session for the exact total in USD. After selecting entries, the Pay on Stripe
+Session for the selected payments and gifts in USD. After selecting entries, the Pay on Stripe
 button opens secure Checkout directly; a visible checkout link remains available
 if navigation is blocked. Client amounts are never trusted. Donors can select one or more designated gifts alongside entry fees or donate alone.
 Entry fees receive their full credit. The payment sync reads the captured charge's
 USD balance transaction for the actual processing fee. The fee consumes the gift
 portion first. Any fee above that amount is charged to tournament operations.
+
+## Paying part of an entry
+
+Pay selects the full balance by default. With partial payments enabled, choose
+**Pay part** on an entry and enter the amount to pay now. Each charge is a
+one-time payment. Return to the same player link to pay the rest. Paying $10
+on a $17.50 balance leaves $7.50 due. No further charge is scheduled.
+
+Each partial payment and its remaining balance must be at least $0.50.
+Full payments still follow the existing checkout total limits. Choose amounts
+separately for each entry. Gifts remain separate and never reduce a balance.
+The club credits the full payment to the player, covering any unpaid rating
+fee first. Each checkout can incur a separate processing fee.
+
+The server checks the selected amount and expected balance in integer cents
+against the ledger under lock. Import checks the saved starting balance again
+before crediting a new allocation. A changed balance goes to review even when
+the requested payment would still fit. Older baskets require the full balance.
+While verification is pending, wait for the balance to refresh before paying
+again. A pending or disputed payment is excluded from reminder emails.
+
+### Enable or pause partial payments
+
+1. Deploy the updated registration Apps Script before enabling the Pay controls.
+   Leave `dynamicCheckout.enabled` on. The separate card quote flow and legacy
+   Payment Links continue to require their existing amounts.
+2. In a sandbox deployment, set `dynamicCheckout.partialPayments` to `true` in
+   `stripe-payment-links.json`. Check the Stripe total, test payment record,
+   and unchanged live balance. Test mode does not carry a simulated balance
+   forward. Run `npm run test:payments` to exercise consecutive credits against
+   the same isolated registration and verify the final balance is zero.
+3. For a pilot, set `dynamicCheckout.partialPaymentEvent` to the event slug
+   from the registration and enable `partialPayments`. Check another event
+   still requires full payment. Remove the slug to allow all events.
+4. To pause new partial checkouts, set `partialPayments` to `false`. Keep
+   reconciliation running for sessions already created. Players can still
+   pay the full remaining balance.
 
 ## Configure sandbox deployment
 

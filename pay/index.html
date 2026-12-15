@@ -753,7 +753,9 @@ section.td-table td { white-space: nowrap; }
         <p id="pay-player-hint" class="register-hint">Club records only. Type two characters or enter an eight-digit ID.</p>
       </form>
       <p id="selection-hint">Unpaid entries start selected.</p>
+      <p id="pay-part-hint" hidden>Pay the full balance or choose Pay part for an entry. Each checkout is a one-time payment.</p>
       <p><button id="pay-select-all" type="button" class="td-action">Select all</button> <button id="pay-deselect-all" type="button" class="td-action">Deselect all</button></p>
+      <div id="pay-balance-change" role="status"></div>
       <div id="pay-balances" aria-live="polite"></div>
       <div class="register-form">
         <fieldset class="td-byes">
@@ -819,6 +821,6 @@ section.td-table td { white-space: nowrap; }
   </footer>
   <script src="../register.js?v=2935f2977a" defer></script>
   <script src="../live.js?v=d1a40ee2c6" defer></script>
-  <script src="../pay.js?v=de20b2aa98" defer></script>
+  <script src="../pay.js?v=17ad094a02" defer></script>
 </body>
 </html>

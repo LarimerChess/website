@@ -21,6 +21,7 @@ let releaseSearch;
 let holdCheckout = false;
 let releaseCheckout;
 let checkoutFailure = false;
+let checkoutStale = false;
 let balanceVariant = "";
 let liveBalanceChanges = false;
 let publishedBalanceMode = "";
@@ -45,6 +46,10 @@ function playerBalance(id) {
     }
     data.totalCents = data.entries.reduce((total, entry) => total + entry.balanceCents, 0);
   }
+  if (balanceVariant.startsWith("return-") && balanceVariant !== "return-pending") {
+    data.entries[0].balanceCents = id === "12345678" ? 750 : 0;
+  }
+  if (balanceVariant === "changed" && id === "12345678") data.entries[0].balanceCents = 1500;
   return data;
 }
 await page.setRequestInterception(true);
@@ -99,20 +104,21 @@ page.on("request", async (request) => {
         body = { ok: true, message: `Saved ${fields.operation}.` };
       }
     } else body = fields.action === "paymentPlayers" ? {ok:true,players:searchRoster.filter(p => /^\d+$/.test(fields.q) ? p.id.startsWith(fields.q) : fields.q.toLowerCase().split(/\s+/).every(w => p.name.toLowerCase().includes(w)))}
-      : fields.action === "returnPaymentCheckout" ? { ok: true, ids: ["12345678", "22222222"] }
-      : fields.action === "paymentBalances" && fields.ids ? { ok: true, balances: fields.ids.split(",").map(id => {
-        const player = playerBalance(id);
-        if (balanceVariant.startsWith("return-") && player.entries.length) {
-          const entry = player.entries[0];
-          entry.pending = balanceVariant === "return-pending";
-          if (!entry.pending) entry.balanceCents = 0;
-        }
-        return player;
-      }) }
+      : fields.action === "returnPaymentCheckout" ? {
+        ok: true, livemode: config.livemode, ids: ["12345678", "22222222"],
+        status: balanceVariant === "return-pending" ? "pending" : balanceVariant === "return-review" ? "review" : "posted",
+        entries: ["12345678", "22222222"].map((id, index) => ({
+          id, event: "club-night", date: "2026-11", amountCents: index ? 1750 : 1000,
+          balanceCents: playerBalance(id).entries[0].balanceCents,
+          status: balanceVariant === "return-pending" ? "pending" : balanceVariant === "return-review" ? "review" : "posted",
+        })),
+      }
+      : fields.action === "paymentBalances" && fields.ids ? { ok: true, balances: fields.ids.split(",").map(playerBalance) }
       : fields.action === "paymentBalances" ? playerBalance(fields.id)
       : { ok: true, checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_fixture", count: JSON.parse(fields.entries).length + JSON.parse(fields.donations || "[]").length,
-        amount: JSON.parse(fields.entries).reduce((n,e) => n + (e.event === "club-night" ? 1750 : 750),JSON.parse(fields.donations || "[]").reduce((n,g) => n+g.amount,0)), currency: "usd", livemode: false };
+        amount: JSON.parse(fields.entries).reduce((n,e) => n + (e.amountCents ?? playerBalance(e.id).entries.find(entry => entry.event === e.event).balanceCents),JSON.parse(fields.donations || "[]").reduce((n,g) => n+g.amount,0)), currency: "usd", livemode: config.livemode };
     if (fields.action === "createPaymentCheckout" && checkoutFailure) Object.assign(body,{ok:false,error:"Test checkout service unavailable."});
+    if (fields.action === "createPaymentCheckout" && checkoutStale) Object.assign(body, { ok: false, code: "stale_balance", error: "A selected balance changed. Reload balances and review the payment amount." });
     if (fields.action === "paymentBalances") for (const player of body.balances || [body]) {
       if (balanceVariant === "unknown") Object.assign(player,{entries:[{event:"unknown",date:"2027-06-01",name:"Unknown Fee",balanceCents:null,review:false}],totalCents:0,unknownCount:1});
       if (balanceVariant === "pending") player.entries.forEach(entry => { entry.pending = entry.balanceCents > 0; });
@@ -153,7 +159,7 @@ const payment = calls.filter((call) => call.action === "createPaymentCheckout").
 JSON.parse(payment.entries)[0].id === "12345678" && JSON.parse(payment.entries)[0].date === "2026-11" && Object.keys(payment).length === 3
   && (await page.$eval("#pay-test", (el) => !el.hidden))
   ? pass("Single saved-player entry pays exact month without credentials and shows test mode") : fail(JSON.stringify(payment));
-(await page.$$eval(".pay-entries", tables=>tables.length===2 && tables.every(table=>[...table.querySelectorAll("thead th")].map(th=>th.textContent).join(",")==="Pay,Event,Date,Amount" && !table.textContent.includes("\u2014"))))
+(await page.$$eval(".pay-entries", tables=>tables.length===2 && tables.every(table=>[...table.querySelectorAll("thead th")].map(th=>th.textContent).join(",")==="Pay,Event,Date,Balance" && !table.textContent.includes("\u2014"))))
   ? pass("Unpaid line items use accessible event, date and amount tables") : fail("Payment entries are not proper tables");
 (await page.$eval("#pay-form", form=>{const input=form.querySelector("#pay-id").getBoundingClientRect(),button=form.querySelector("button[type=submit]").getBoundingClientRect();return button.left>=input.right && button.top<input.bottom;}))
   ? pass("Show balances sits beside the player field") : fail("Show balances is not beside the field");
@@ -313,6 +319,54 @@ await page.waitForSelector('#pay-checkout:not([hidden])');
   ? pass('Card payments use hosted Stripe Checkout and return to the pay page') : fail('Inline card form remained active instead of hosted Checkout');
 await axeBoth(page,'Hosted Stripe checkout');
 await fitsPhone(page,'Hosted Stripe checkout');
+!await page.$(".pay-part") ? pass("Partial controls require the feature flag") : fail("Partial controls appeared with the flag off");
+config.dynamicCheckout.partialPayments = true;
+config.dynamicCheckout.partialPaymentEvent = "club-night";
+await page.reload({ waitUntil: "networkidle0" });
+const clubRow = id => `[data-player="${id}"] .pay-entry:has(input[aria-label^="Pay Club Night"])`;
+const firstClub = clubRow("12345678");
+const partialField = `${firstClub} .pay-part input`;
+const setPartial = value => page.$eval(partialField, (el, value) => {
+  el.value = value;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}, value);
+await press(page, "#pay-deselect-all");
+await press(page, `${firstClub} input[type=checkbox]`);
+await press(page, `${clubRow("22222222")} input[type=checkbox]`);
+await page.waitForSelector(`${firstClub} .pay-part button`, { visible: true });
+await press(page, `${firstClub} .pay-part button`);
+await setPartial("17.01");
+(await page.$eval("#pay-review", el => el.disabled)) && (await page.$eval(firstClub, el => el.textContent.includes("Leave at least $0.50")))
+  ? pass("A $0.49 remainder blocks checkout with a message beside the entry") : fail("The split amount allowed an unpayable remainder");
+await setPartial("17.00");
+await page.waitForFunction(selector => document.querySelector(selector).textContent.includes("Remaining after payment $0.50"), {}, firstClub);
+await press(page, `${firstClub} .pay-part button`);
+await page.waitForSelector(partialField, { hidden: true });
+await press(page, `${firstClub} .pay-part button`);
+await setPartial("10.00");
+await press(page, '[data-select-fund="general"]');
+await page.type('[data-fund="general"]', "5");
+await page.waitForFunction(() => document.querySelector("#pay-review").textContent.includes("$32.50"));
+await press(page, "#pay-review");
+await page.waitForSelector("#pay-checkout:not([hidden])");
+const mixed = calls.filter(call => call.action === "createPaymentCheckout").at(-1);
+const allocations = JSON.parse(mixed.entries);
+allocations.length === 2 && allocations[0].amountCents === 1000 && allocations[0].expectedBalanceCents === 1750
+  && !("amountCents" in allocations[1]) && JSON.parse(mixed.donations)[0].amount === 500
+  && (await page.$eval(firstClub, el => el.textContent.includes("Pay now $10.00. Remaining after payment $7.50.")))
+  ? pass("Mixed family checkout sends one partial amount, one full balance and one gift") : fail("Mixed split checkout calculated or sent an incorrect allocation");
+await axeBoth(page, "Partial entry payment");
+await fitsPhone(page, "Partial entry payment");
+await setPartial("9.00");
+await page.waitForSelector("#pay-checkout", { hidden: true });
+checkoutStale = true;
+balanceVariant = "changed";
+await press(page, "#pay-review");
+await page.waitForFunction(() => document.querySelector("#pay-summary").textContent.includes("selected balance changed"));
+const stale = calls.filter(call => call.action === "createPaymentCheckout").at(-1);
+stale.requestId !== mixed.requestId && await page.$eval(firstClub, row => row.textContent.includes("$15.00") && !row.querySelector('input[type=checkbox]').checked)
+  ? pass("Edits rotate the checkout request and a stale choice refreshes without selecting the changed entry") : fail("A stale choice remained selected or reused checkout");
+checkoutStale = false;
 await page.evaluate(() => localStorage.removeItem("lccc-register-players"));
 await page.evaluateOnNewDocument(() => {
   const schedule = window.setTimeout;
@@ -329,12 +383,33 @@ JSON.stringify(processing) === JSON.stringify([["12345678", "Club Night", false]
   ? pass("Returning from hosted Checkout restores unsaved players and shows each pending line without a Pay checkbox")
   : fail(`Returning from hosted Checkout showed ${JSON.stringify(processing)}`);
 balanceVariant = "return-reconciled";
-await page.waitForFunction(() => !document.querySelector("#pay-balances").textContent.includes("Club Night"));
+await page.waitForFunction(() => document.querySelector("#pay-returned").textContent.includes("$7.50 remaining."));
 (await page.$eval("#pay-balances", el => el.textContent.includes("Past Classic")))
-  && await page.$eval("#pay-returned", el => el.textContent === "Payment confirmed.")
+  && await page.$eval(firstClub, el => !el.querySelector('input[type=checkbox]').checked)
+  && await page.$eval("#pay-returned", el => el.textContent.includes("$10.00 posted.") && el.textContent.includes("Paid in full."))
   && !(await page.evaluate(() => document.querySelector(".network-activity")?.matches(":modal")))
-  ? pass("Reconciliation silently removes settled rows and leaves other unpaid entries visible")
-  : fail("Reconciliation removed other entries or interrupted the form");
+  ? pass("Reconciliation confirms the partial credit and leaves the refreshed remainder unchecked")
+  : fail("Reconciliation failed to confirm the partial payment or left the remainder selected");
+await page.reload({ waitUntil: "networkidle0" });
+await page.waitForFunction(() => document.querySelector("#pay-returned").textContent.includes("$7.50 remaining."));
+await page.waitForFunction(selector => !document.querySelector(selector).querySelector('input[type=checkbox]').checked, {}, firstClub);
+await press(page, "#pay-deselect-all");
+await press(page, `${firstClub} input[type=checkbox]`);
+await press(page, "#pay-review");
+await page.waitForSelector("#pay-checkout:not([hidden])");
+const remainder = calls.filter(call => call.action === "createPaymentCheckout").at(-1);
+JSON.parse(remainder.entries).length === 1 && JSON.parse(remainder.entries)[0].amountCents === undefined
+  && await page.$eval("#pay-checkout", el => el.textContent.includes("$7.50"))
+  ? pass("An already-posted return shows the remaining balance and supports a second one-time checkout")
+  : fail("Already-posted return used the original balance for the second checkout");
+balanceVariant = "return-review";
+await page.reload({ waitUntil: "networkidle0" });
+await page.waitForFunction(() => document.querySelector("#pay-returned").textContent.includes("Payment needs review."));
+!await page.$(firstClub)
+  ? pass("A return under review keeps the affected entry unavailable")
+  : fail("A return under review permitted another checkout for the same entry");
+delete config.dynamicCheckout.partialPayments;
+delete config.dynamicCheckout.partialPaymentEvent;
 await page.goto(base+"/pay/?fund=filing",{waitUntil:"networkidle0"});
 await page.waitForSelector("#gift-filing:not([hidden])");
 (await page.$eval("#overflow",el=>!!el.getClientRects().length)) && await page.$$eval("[data-fund]:enabled",fields=>fields.length===1 && fields[0].dataset.fund==="filing")

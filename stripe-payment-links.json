@@ -3,7 +3,8 @@
   "livemode": true,
   "currency": "usd",
   "dynamicCheckout": {
-    "enabled": true
+    "enabled": true,
+    "partialPayments": false
   },
   "entry": {
     "amount": 1750,
