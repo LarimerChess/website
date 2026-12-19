@@ -64,15 +64,43 @@ held.rounds[1].postedSections.includes("Reserve") && !held.rounds[1].postedSecti
   && held.rounds[1].games.length === 2
   ? pass("Reserve posts a hand-paired round alongside the extra games section's private draft") : fail("Reserve changed another section's draft");
 
-await desk.select("#run-section", "Extra games");
+// All sections has both a saved draft and a posted section waiting for results in round 2.
+held.rounds[0].games[0].result = "1-0";
+await press(desk, ".run-refresh");
+await desk.waitForFunction(() => current?.rounds[0].games[0].result === "1-0");
+await desk.select("#run-section", "");
 await title("Round 2: pairings to review");
 await press(desk, ".run-repair");
 await title("Round 2: check in");
+const checkingIn = await desk.$$eval(".run-this-round", (els) => [...new Set(els.map((el) => el.dataset.section))]);
+JSON.stringify(checkingIn) === '["Extra games"]'
+  ? pass("Pair again reopens check-in for the draft's section") : fail(`Pair again opened check-in for ${checkingIn.join(", ")}`);
 await press(desk, ".run-pair");
 await press(desk, ".run-post");
 await title("Round 2: results");
 held.rounds[1].games.length === 2 && held.rounds[1].postedSections.length === 2
   ? pass("A saved section stays private after another section posts, and re-pairing preserves the other section") : fail("Re-pairing lost the Reserve game");
+
+await desk.select("#run-section", "Reserve");
+await press(desk, ".run-edit");
+await press(desk, ".run-repair");
+await title("Round 2: check in");
+await desk.select('.run-this-round[data-id="33333333"]', "absent");
+await press(desk, ".run-pair");
+await title("Round 2: change the posted pairings");
+const recalculated = await desk.evaluate(() => draft.sections[0]);
+recalculated.games.length === 0 && recalculated.byes.some((b) => b.id === "33333333" && b.kind === "unplayed")
+  && recalculated.byes.some((b) => b.id === "44444444" && b.kind === "bye")
+  ? pass("Pairing again rebuilds the Swiss draft from the new check-in") : fail(`The draft reused an old assignment: ${JSON.stringify(recalculated)}`);
+await press(desk, ".run-cancel");
+await title("Round 2: results");
+const kept = await desk.evaluate(() => current.rounds[1].games.some((g) => g.section === "Reserve"));
+kept ? pass("Cancel restores the posted Reserve pairings") : fail("Pair again discarded the posted Reserve game locally");
+
+held.rounds[0].games[0].result = "";
+await press(desk, ".run-refresh");
+await desk.waitForFunction(() => current?.rounds[0].games[0].result === "");
+await desk.select("#run-section", "Extra games");
 await desk.select('select[aria-label="Extra games board 1 result"]', "1-0");
 await title("Round 3: check in");
 await press(desk, ".run-pair");

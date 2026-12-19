@@ -36,6 +36,7 @@ const RESULTS = [["", "No result"], ["1-0", "1–0"], ["0-1", "0–1"], ["1/2-1/
   ["1F-0F", "1F–0F (black forfeits)"], ["0F-1F", "0F–1F (white forfeits)"], ["0F-0F", "0F–0F (both forfeit)"]];
 let current = null;
 let draft = null;
+let rePair = null;
 let startEdited = false;
 const runSection = document.getElementById("run-section");
 let sectionChoiceKey = "";
@@ -68,12 +69,12 @@ function sectionWork(s) {
 runSection.addEventListener("change", () => {
   const edited = draft && JSON.stringify(draft) !== JSON.stringify(draftFrom(draft.number));
   const checked = !runCheckin.hidden && [...runAttendance.querySelectorAll(".run-this-round")].some((s) => s.value !== s.dataset.start);
-  if ((edited || checked) && !confirm("Leave these unsaved pairings or check-in choices and switch sections?")) {
+  if ((rePair || edited || checked) && !confirm("Leave these unsaved pairings or check-in choices and switch sections?")) {
     runSection.value = previousSection;
     return;
   }
   previousSection = runSection.value;
-  draft = null;
+  rePair = draft = null;
   renderRun();
 });
 
@@ -187,7 +188,7 @@ async function loadRun() {
     accelerationRound = "";
   }
   if (!key) {
-    current = draft = null;
+    current = rePair = draft = null;
     return;
   }
   runRound.inert = runArena.inert = true;
@@ -211,7 +212,7 @@ async function loadRun() {
     const previous = current?.key === key && !runRound.hidden && !runCheckin.hidden
       ? { number: workNumber, choices: new Map([...runAttendance.querySelectorAll(".run-this-round")]
         .filter((s) => s.value !== s.dataset.start).map((s) => [JSON.stringify([s.dataset.section, s.dataset.id]), s.value])) } : null;
-    draft = null;
+    rePair = draft = null;
     startEdited = false;
     current = tournament;
     renderRun();
@@ -294,8 +295,10 @@ function renderRun() {
     ...selectable.map((s) => option(s.name, s.name, s.name === selected)));
   previousSection = selected;
   document.querySelector(".run-section-choice").hidden = selectable.length < 2;
-  const states = parts.filter((s) => s.players.length && (!selected || s.name === selected)).map(sectionWork)
-    .filter(({ s, number }) => number <= (s.last || t.plannedRounds || Infinity));
+  const states = rePair
+    ? parts.filter((s) => rePair.names.has(s.name)).map((s) => ({ s, number: rePair.number, phase: "checkin" }))
+    : parts.filter((s) => s.players.length && (!selected || s.name === selected)).map(sectionWork)
+      .filter(({ s, number }) => number <= (s.last || t.plannedRounds || Infinity));
   const next = Math.min(...states.map((s) => s.number));
   const sameRound = states.filter((s) => s.number === next);
   const phase = sameRound.some((s) => s.phase === "draft") ? "draft"
@@ -321,7 +324,8 @@ function renderRun() {
 
 function renderCheckin(t, parts, next) {
   const quad = t.format === "quad";
-  const active = parts.filter((s) => workParts.some((p) => p.name === s.name) && s.players.length && Pairing.playsIn(s, next));
+  const active = parts.filter((s) => workParts.some((p) => p.name === s.name) && s.players.length && Pairing.playsIn(s, next))
+    .map((s) => rePair ? { ...s, rounds: s.rounds.slice(0, next - s.first) } : s);
   runTitle.textContent = `Round ${next}: check in`;
   runCheckin.hidden = false;
   runPairings.hidden = true;
@@ -346,7 +350,7 @@ function renderCheckin(t, parts, next) {
     : "Everyone starts as Present, or as the half-point or zero-point bye they asked for this round; change anyone who isn't here, or who asked and plays after all. Anyone else's round is unplayed, unless they asked for a half-point bye (22C) or a zero-point bye. A round can be reclassified later, under Standings."
       + (t.players.some((p) => p.nights) ? " A player who entered other nights of the month only starts as not here." : "");
   if (t.players.some((p) => p.house || p.houseNights?.includes(next))) {
-    runCheckinHint.textContent += " House players start unavailable. Select Available if needed to include one in an odd field. For pairing only, each missed round counts as a draw.";
+    runCheckinHint.textContent += " House players start unavailable. Select Available if needed to include one in an odd field. For pairing only, missed rounds count as draws. In an accelerated Swiss, an upper-group house player gets a win for a missed opening round.";
   }
   // Sections are set until round 1 is posted (a player plays in one section), and a late entrant moved until their first game.
   const editable = !quad && next === 1;
@@ -1339,7 +1343,7 @@ function runBusy(preserveCheckin = false) {
   const edited = draft && (draft.number > current.rounds.length || JSON.stringify(draft) !== JSON.stringify(draftFrom(draft.number)));
   const checkingIn = !runRound.hidden && !runCheckin.hidden
     && [...runAttendance.querySelectorAll(".run-this-round")].some((s) => s.value !== s.dataset.start);
-  return Boolean(withdrawalSaving || field || edited || (checkingIn && !preserveCheckin) || runSectionsEdit.open || namesWrap.open || document.querySelector(".run-arena-sections-wrap").open
+  return Boolean(withdrawalSaving || rePair || field || edited || (checkingIn && !preserveCheckin) || runSectionsEdit.open || namesWrap.open || document.querySelector(".run-arena-sections-wrap").open
     || (!runStart.hidden && startEdited));
 }
 
@@ -1455,7 +1459,7 @@ document.querySelector(".run-pair").addEventListener("click", async () => {
       if (away.has(g.white) || away.has(g.black)) g.result = away.has(g.white) ? (away.has(g.black) ? "0F-0F" : "0F-1F") : "1F-0F";
     }
   }
-  draft = { number, sections: sections.map(({ format, ...s }) => s) };
+  draft = { number, posted: rePair?.posted, sections: sections.map(({ format, ...s }) => s) };
   renderDraft();
 });
 
@@ -1468,7 +1472,7 @@ document.querySelector(".run-by-hand").addEventListener("click", async () => {
   const { choicesMade, withdrawn } = checked;
   const chosen = new Map(choicesMade.map(([id, v, key]) => [`${key}|${id}`, v]));
   const anyone = choicesMade.some(([, v]) => v === "play");
-  draft = { number, sections: playing(number).map((s) => {
+  draft = { number, posted: rePair?.posted, sections: playing(number).map((s) => {
     const part = { section: s.key, name: s.name, games: [], byes: [], waiting: [] };
     for (const p of s.players) {
       const choice = chosen.get(`${s.key}|${p.id}`);
@@ -1484,19 +1488,14 @@ document.querySelector(".run-by-hand").addEventListener("click", async () => {
 });
 
 document.querySelector(".run-repair").addEventListener("click", () => {
-  const last = current.rounds[draft.number - 1];
-  if (last) {
-    const keys = new Set(draft.sections.map((s) => s.section));
-    last.games = last.games.filter((g) => !keys.has(g.section || ""));
-    last.byes = last.byes.filter((b) => !keys.has(b.section || ""));
-    if (last.postedSections) last.postedSections = last.postedSections.filter((s) => !keys.has(s));
-  }
+  // Keep the saved round available until its replacement is saved or posted.
+  rePair = { number: draft.number, names: new Set(draft.sections.map((s) => s.name)), posted: draft.posted };
   draft = null;
   renderRun();
 });
 
 document.querySelector(".run-cancel").addEventListener("click", () => {
-  draft = null;
+  rePair = draft = null;
   renderRun();
 });
 
@@ -1545,7 +1544,7 @@ async function saveDraft(post) {
     games: JSON.stringify(games), byes: JSON.stringify(byes) });
   runStatus.textContent = result.message || result.error;
   if (result.ok) {
-    draft = null;
+    rePair = draft = null;
     loadRun();
   }
 }

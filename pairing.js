@@ -460,14 +460,21 @@
   const upperGroupSize = count => 2 * Math.ceil(count / 4);
 
   // Rebuild the split from the opening boards so reloads and late entrants don't move the cutoff.
-  function accelerationGroup(t) {
+  function accelerationGroup(t, house = []) {
     const games = t.rounds[0]?.games;
     if (t.extra || t.first > 1 || !games || games.length < 2) return new Set();
     const ids = new Set(games.flatMap(g => [g.white, g.black]));
     const ranked = t.players.filter(p => ids.has(p.id)).map(p => ({ ...p, score: 0 })).sort(byRank);
     if (ranked.length !== games.length * 2) return new Set();
-    const upper = new Set(ranked.slice(0, upperGroupSize(ranked.length)).map(p => p.id));
-    return games.every(g => upper.has(g.white) === upper.has(g.black)) ? upper : new Set();
+    const openingUpper = ranked.slice(0, upperGroupSize(ranked.length));
+    const upper = new Set(openingUpper.map(p => p.id));
+    if (!games.every(g => upper.has(g.white) === upper.has(g.black))) return new Set();
+    // A house player who missed the opening can qualify without moving its original cutoff.
+    const cutoff = openingUpper.at(-1);
+    for (const p of t.players) {
+      if (house.includes(p.id) && !ids.has(p.id) && byRank({ ...p, score: 0 }, cutoff) < 0) upper.add(p.id);
+    }
+    return upper;
   }
 
   /** 28J: round one. Upper half against lower half by rating, colors alternating down from the coin. */
@@ -488,14 +495,16 @@
 
   function pairRound(tournament, options = {}) {
     const info = histories(tournament);
-    // A house player's missed rounds count as draws for grouping only. Leave recorded scores alone.
+    const upper = !options.extra && options.accelerated !== false
+      ? accelerationGroup(tournament, options.house) : new Set();
+    // For grouping, missed rounds count as draws. An upper-group house player gets a win for the missed opening.
     for (const id of options.house || []) {
       const player = info.get(id);
       if (!player) continue;
-      for (const round of tournament.rounds) {
+      for (const [index, round] of tournament.rounds.entries()) {
         if (round.games.some((g) => g.white === id || g.black === id)) continue;
         const bye = round.byes?.find((b) => b.id === id);
-        if (!bye || byeKind(bye) === "unplayed") player.score += 0.5;
+        if (!bye || byeKind(bye) === "unplayed") player.score += index === 0 && upper.has(id) ? 1 : 0.5;
       }
     }
     const halfByes = new Set(options.halfByes || []);
@@ -525,10 +534,7 @@
       }
     }
     const firstGames = tournament.rounds.every((r) => !r.games.length);
-    if (!firstGames && !options.extra && options.accelerated !== false) {
-      const upper = accelerationGroup(tournament);
-      for (const p of playing) if (upper.has(p.id)) p.score += 1;
-    }
+    for (const p of playing) if (upper.has(p.id)) p.score += 1;
     const accelerated = options.accelerated === true && !options.extra && tournament.rounds.length === 0;
     let pairs = firstGames ? firstRound(playing, options.coin, accelerated) : pairGroups(playing);
     if (!pairs) {
