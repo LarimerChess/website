@@ -715,6 +715,17 @@ async function showDeskEntries(quiet = false) {
       container.append(discount);
     };
     if (!e.settled) showDiscount(e, actionsCell);
+    if (!e.settled && !e.paymentReview && Number(e.balance) > 0) {
+      const waive = deskButton("Waive balance", ` for ${e.name}`);
+      waive.addEventListener("click", () => {
+        const note = prompt(`Waive the remaining $${e.balance} for ${e.name} at ${current?.name || eventName} (${e.date})?\n`
+          + "This keeps the registration and any payments already made. Enter an optional reason and select OK to waive.");
+        if (note === null) return;
+        send(waive, "tdPlayerPayments", { operation: "waive", id: e.id, event: eventName, date: e.date,
+          expected: Math.round(Number(e.balance) * 100), note: note.trim() });
+      });
+      actionsCell.append(waive);
+    }
     // On a night's list, a whole month can become just this night, as when a player decides at the end
     // of the night not to come back; what was paid moves to the night, and the rest is refunded.
     if (e.date?.length === 7 && current?.kind === "night") {
@@ -781,6 +792,9 @@ async function showDeskEntries(quiet = false) {
           return;
         }
         detailsStatus.textContent = "";
+        if (result.entry.discount) {
+          paymentDetails.append(`Discount: $${result.entry.discount}. `, result.entry.discountNote || "", " ");
+        }
         showPayment(result.entry, paymentDetails);
         showDiscount(result.entry, paymentDetails);
       });

@@ -1459,17 +1459,29 @@ function discount(token, amount, note, td, payPage) {
     if (!found) return { error: "No registration matches this." };
     const r = rows[found.index];
     if (assistanceEntry_(token)) return { error: "This registration changed. Check the current entries before trying again." };
+    let off = cents(amount);
+    let waived = 0;
     if (payPage) {
-      const error = tdPaymentEntryError(payPage, r, col, readPayments_());
+      const book = readPayments_();
+      const error = tdPaymentEntryError(payPage, r, col, book);
       if (error) return { error };
-      if (String(cents(r[col.Discount])) !== payPage.expected) return { error: "The discount changed. Check the current discount before saving." };
+      if (payPage.operation === "waive") {
+        const { balanceCents, review } = stripeBalance(r, col, book);
+        if (review || balanceCents === null) return { error: "Review this entry's payments before waiving the balance." };
+        if (!balanceCents || String(balanceCents) !== payPage.expected) return { error: "The balance changed. Check the entry again." };
+        waived = balanceCents;
+        off = cents(r[col.Discount]) + waived;
+        note = [r[col["Discount note"]], `Waived $${money(waived / 100)}`, String(note || "").trim()].filter(Boolean).join(" - ");
+      } else if (String(cents(r[col.Discount])) !== payPage.expected) {
+        return { error: "The discount changed. Check the current discount before saving." };
+      }
     }
-    const off = cents(amount);
     if (r[col.Amount] !== "" && off > cents(r[col.Amount])) return { error: `A discount can't be more than the fee, $${r[col.Amount]}.` };
     const why = [String(note || "").trim(), td && td.name ? `by ${td.name}` : ""].filter(Boolean).join(", ");
     sheet.getRange(found.index + 2, col.Discount + 1).setNumberFormat("@").setValue(off ? money(off / 100) : "");
     sheet.getRange(found.index + 2, col["Discount note"] + 1).setNumberFormat("@").setValue(off ? why : "");
     clearEntriesCache();
+    if (waived) return { ok: true, message: `Waived $${money(waived / 100)} for ${found.name}. No balance remains on this entry.` };
     return { ok: true, message: off ? `${found.name} has a $${money(off / 100)} discount.` : `${found.name}'s discount is removed.` };
   } finally {
     lock.releaseLock();
@@ -5506,6 +5518,7 @@ function tdPlayerPayments(p, td) {
         || !Number.isSafeInteger(cents(p.amount)) || cents(p.amount) <= 0) return { error: "Enter a positive donation amount in dollars." };
     return giveDonation(p, td, p.id);
   }
+  if (p.operation === "waive") return discount(p.token, "", p.note, td, p);
   if (p.operation === "discount") {
     if (!DOLLARS.test(p.amount || "") || !Number.isSafeInteger(cents(p.amount))) return { error: "Enter a discount in dollars, or 0 to remove it." };
     return discount(p.token, p.amount, p.note, td, p);

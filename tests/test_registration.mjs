@@ -1042,6 +1042,30 @@ test("only TDs manage the linked player's Pay page balances and donations", () =
   eq(desk({}).entries.map(entry => [entry.balanceCents, entry.discountCents]), [[0, 250]]);
 });
 
+test("waiving a balance keeps earlier payments and discounts and rejects stale or pending entries", () => {
+  const { gs, sheets, ledger } = monthOfAsh();
+  const request = { action: "tdPlayerPayments", operation: "waive", event: "monday-club-night-at-peak",
+    date: "2026-10", token: "token1", id: "66666666", expected: "1700", note: "Registration mistake" };
+  const waive = fields => gs.doPost({ parameter: { password: "sheet", ...request, ...fields } });
+  assert.ok(waive({ password: "" }).login);
+  assert.match(waive({ date: "2026-11" }).error, /registration changed/i);
+  const pending = gs.livePendingPayments;
+  gs.livePendingPayments = () => new Set(["token1"]);
+  assert.match(waive().error, /pending/);
+  gs.livePendingPayments = pending;
+  assert.ok(gs.discount("token1", "2.50", "Previous discount", null).ok);
+  assert.ok(gs.markPaid("token1", "5", "cash").ok);
+  const before = ledger();
+  assert.match(waive().error, /balance changed/i);
+  assert.ok(waive({ expected: "950" }).ok);
+  assert.match(waive({ expected: "950" }).error, /balance changed/i);
+  const [entry] = rowsOf(sheets.Entries);
+  assert.equal(entry.Discount, "12");
+  assert.match(entry["Discount note"], /Previous discount.*9\.50.*Registration mistake/);
+  eq(ledger(), before);
+  assert.equal(gs.paymentBalances({ id: "66666666" }).totalCents, 0);
+});
+
 test("Pay page TD actions use the migrated Firebase ledger", () => {
   const { gs, db, sheets, props } = load({
     Entries: [["Name", "US Chess ID", "Amount", "Rating fee", "Event", "Date", "Token", "Status"],

@@ -99,6 +99,33 @@ detailsCalls.map(p => p.token).join(",") === "protected,paid"
   ? pass("Explicit payment lookup preserves ordinary refunds and leaves protected entries settled") : fail(JSON.stringify(detailsCalls));
 await settledDesk.close();
 
+const waivers = [];
+const waiverDesk = await mocked("Waive a partial balance", p => {
+  if (p.action === "tdPlayerPayments") waivers.push(p);
+  const entry = { ...monthEntry, paid: "10", balance: "7", due: "17", refundable: "10", settled: false };
+  return {
+    login: { ok: true }, choices: { choices: [{ key: "club-night/2026-10-12", kind: "night", name: "Club Night", label: "October 12" }] },
+    entries: { entries: waivers.length ? [settledEntries[0]] : [entry] },
+    people: { players: [] }, incidents: { incidents: [] }, tournament: { tournament: null },
+  }[p.action] || { ok: true };
+});
+await signIn(waiverDesk);
+const waiveSelector = ".td-entries tbody tr td:nth-child(8) button:nth-of-type(2)";
+await waiverDesk.waitForSelector(waiveSelector);
+waiverDesk.once("dialog", d => d.dismiss());
+await waiverDesk.click(waiveSelector);
+let waiverPrompt;
+waiverDesk.once("dialog", d => { waiverPrompt = d.message(); d.accept("Mistake"); });
+await waiverDesk.click(waiveSelector);
+await waiverDesk.waitForFunction(() => document.querySelector(".td-entries tbody tr").textContent.includes("Settled"));
+const [waiver] = waivers;
+waivers.length === 1 && waiver.operation === "waive" && waiver.expected === "700" && waiver.note === "Mistake"
+  && waiver.token === "month1" && waiver.date === "2026-10" && waiver.event === "club-night" && waiver.id === monthEntry.id
+  && waiverPrompt.includes("$7 for Month Player") && !(await waiverDesk.$(waiveSelector))
+  ? pass("TD can cancel or waive just the remaining monthly balance from a night's entry list")
+  : fail("Unexpected waiver request or settled controls");
+await waiverDesk.close();
+
 // Paying over the fee: the desk asks whether the rest is a donation, then shows it on the row and in the money.
 let giftEntry = { name: "Gift Player", id: "32345678", rating: "1500", for: "Monday, October 12", category: "Adult", amount: "17", paid: "",
   paidBy: "", due: "17", card: "17.80", email: "", expires: "2027-01-31", token: "gift1", date: "2026-10-12", refundable: "", over: "",
