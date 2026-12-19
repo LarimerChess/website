@@ -534,7 +534,10 @@
       }
     }
     const firstGames = tournament.rounds.every((r) => !r.games.length);
-    for (const p of playing) if (upper.has(p.id)) p.score += 1;
+    for (const p of playing) {
+      if (upper.has(p.id)) p.score += 1;
+      if (options.house?.includes(p.id)) notes.push(`${p.name || p.id}: ${p.score} pairing ${p.score === 1 ? "point" : "points"} as house player.`);
+    }
     const accelerated = options.accelerated === true && !options.extra && tournament.rounds.length === 0;
     let pairs = firstGames ? firstRound(playing, options.coin, accelerated) : pairGroups(playing);
     if (!pairs) {

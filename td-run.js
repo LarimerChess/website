@@ -405,12 +405,13 @@ function renderCheckin(t, parts, next) {
       select.setAttribute("aria-label", `${p.name} this round${several ? ` in ${s.name}` : ""}`);
       if (house) {
         select.append(option("absent", "Unavailable", true),
-          ...(table ? [] : [option("house", "Available if needed", false)]),
+          ...(table ? [] : [option("house", "Available if needed", false), option("playHouse", "Play as house player", false)]),
           option("withdraw", "Withdraw from the tournament", false));
         if (table) select.dataset.fixedHouse = "1";
       } else select.append(option("play", "Present", start === "play"),
         option("absent", table ? "Not here: loses by forfeit" : "Not here: unplayed", start === "absent"),
-        ...(table ? [] : [option("half", "Half-point bye", start === "half"), option("zero", "Zero-point bye (asked for)", start === "zero")]),
+        ...(table ? [] : [option("half", "Half-point bye", start === "half"), option("zero", "Zero-point bye (asked for)", start === "zero"),
+          option("playHouse", "Play as house player", false)]),
         option("withdraw", "Withdraw from the tournament", false));
       const lastRound = s.last ? s.last - s.first + 1 : t.plannedRounds;
       if (asked && own === lastRound) {
@@ -1409,6 +1410,8 @@ async function checkIn(number) {
     return null;
   }
   // Count only players actually playing, after byes and withdrawals. Use the same field for hand pairing.
+  const housePlayers = choicesMade.filter(([, value]) => value === "house" || value === "playHouse");
+  for (const choice of housePlayers) if (choice[1] === "playHouse") choice[1] = "play";
   const playingIds = new Set(choicesMade.filter(([, v]) => v === "play").map(([id]) => id));
   for (const choice of choicesMade) {
     const [id, value, section] = choice;
@@ -1428,13 +1431,13 @@ async function checkIn(number) {
     }
     current.players.find((p) => p.id === id).out = number;
   }
-  return { choicesMade, withdrawn };
+  return { choicesMade, withdrawn, housePlayers };
 }
 
 document.querySelector(".run-pair").addEventListener("click", async () => {
   const number = workNumber;
   const accelerated = runAccelerated.checked;
-  if (![...runAttendance.querySelectorAll(".run-this-round")].some((s) => s.value === "play" || s.value === "half")) {
+  if (![...runAttendance.querySelectorAll(".run-this-round")].some((s) => ["play", "playHouse", "half"].includes(s.value))) {
     return void refuse("Nobody is present to pair.", runStatus);
   }
   const checked = await checkIn(number);
@@ -1448,7 +1451,7 @@ document.querySelector(".run-pair").addEventListener("click", async () => {
     halfByes: chose(s, "half"),
     zeroByes: chose(s, "zero"),
     absent: chose(s, "absent"),
-    house: s.players.filter((p) => p.house || p.houseNights?.includes(number)).map((p) => p.id),
+    house: checked.housePlayers.filter(([, , key]) => key === s.key).map(([id]) => id),
     out: [...new Set([...withdrawn, ...current.players.filter((p) => withdrawnAt(p, number)).map((p) => p.id)])],
     coin: current.coin,
   }), workParts.map((s) => s.name));
