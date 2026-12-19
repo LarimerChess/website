@@ -1063,10 +1063,10 @@ function clearTournamentCache(key) {
  * closes: when the last date starts. first and last: the dates it covers, for the membership
  * check and the TD desk.
  */
-function clubEvents() {
+function clubEvents(fresh = false) {
   const cache = CacheService.getScriptCache();
   const cached = cache.get("clubEvents");
-  if (cached) return JSON.parse(cached);
+  if (!fresh && cached) return JSON.parse(cached);
   const events = JSON.parse(UrlFetchApp.fetch(SITE + "/events.json").getContentText());
   const out = {};
   const add = (key, e, kind, label) => {
@@ -1074,6 +1074,9 @@ function clubEvents() {
       event: key.split("/")[0], name: e.title.replace(/^Larimer County Chess Club\s*/, ""), page: e.page, kind,
       label, closes: e.start, first: out[key] ? out[key].first : e.start.slice(0, 10), last: e.start.slice(0, 10),
       closed: e.tags.includes("invitational"), format: e.pairing || "", rounds: e.rounds || "", location: e.location || "",
+      scheduledStart: e.allDay ? "" : e.start,
+      roundTimes: kind === "entry" && !e.allDay && e.start.slice(0, 10) === e.end?.slice(0, 10)
+        ? publishedRoundTimes_(e.description, Number(e.rounds)) : [],
     };
   };
   for (const e of events.sort((a, b) => a.start.localeCompare(b.start))) {
@@ -1106,7 +1109,7 @@ function clubEvents() {
       out[key] = out[key] ? { ...out[key], ...extra } : {
         event: name, name: r[col.Name] || name, page: "", kind: "entry", format: "", rounds: "", ...extra,
         label: Utilities.formatDate(new Date(start), TZ, "EEEE, MMMM d, yyyy"),
-        closes: start, first: start.slice(0, 10), last: start.slice(0, 10),
+        closes: start, scheduledStart: start, first: start.slice(0, 10), last: start.slice(0, 10),
       };
     }
   }
@@ -1550,6 +1553,20 @@ function doPost(e) {
       case "register": return json(register(p, true, td));
       case "registerHouse": return json(register({ ...p, house: "1" }, true, td));
       case "registrationMaintenance": return json(setRegistrationMaintenance_(p.enabled));
+      case "reminderStatus": return json(reminderStatus_());
+      case "installDayBeforeReminders": {
+        if (td || !p.password) return json({ error: "Registration administrator required." });
+        const lock = lockTournaments();
+        try {
+          installTournamentReminderTrigger();
+          if (reminderStatus_().triggers === 1) {
+            PropertiesService.getScriptProperties().setProperty(TOURNAMENT_REMINDERS_ENABLED, "true");
+          }
+          return json(reminderStatus_());
+        } finally {
+          lock.releaseLock();
+        }
+      }
       case "entries": return json({ entries: entries(`${p.event}/${p.date}`, true) });
       case "paymentManagement": return json(paymentManagement_(p));
       case "remove": return json({ message: withdraw(p.token) });
@@ -3675,8 +3692,6 @@ function register(p, td, signedIn) {
     : !byes.length ? "" : event.kind === "month" ? `Nights you'll miss: ${andList(byes.map(nightLabel))}.`
     : `Byes asked for: ${byesText(byes)}.`;
   // Only a device that registered online keeps the player for the Entries page.
-  const change = td ? "To change them, email president@larimerchess.org."
-    : `To change them, go to ${entriesLink(key, event)} on the device you registered from, or email president@larimerchess.org.`;
   let sent = "";
   if (email) {
     try {
@@ -3687,14 +3702,16 @@ function register(p, td, signedIn) {
         subject: `Registered: ${event.name}, ${event.label}`,
         body: [
           `${name} (US Chess ID ${id}) is registered for ${event.name}, ${event.label}.`,
-          asking && `${asking} ${change}`,
+          registrationAttendance_(event.kind === "month"
+            ? monthNights(key).filter(date => date >= Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd")
+              && !byes.includes(date) && !zeros.includes(date)).map(date => clubEvents()[`${event.event}/${date}`])
+            : [event], expectedRounds_(event, byes, zeros)),
+          asking,
           ...byeWarnings,
           due,
           !settled && `View balances and pay online: ${SITE}/pay/?uscfid=${encodeURIComponent(id)}`,
           lapsed && lapsed + " https://new.uschess.org/join-us-chess",
-          event.page ? `Details and entries: ${SITE}${event.page}` : "",
-          `Can't come? Withdraw here: ${ScriptApp.getService().getUrl()}?withdraw=${token}`,
-          "Questions: president@larimerchess.org",
+          ...registrationEmailLinks_(key, event, token, td),
         ].filter(Boolean).join("\n\n"),
       });
       sent = ` A confirmation is on its way to ${email}.`;
@@ -3704,6 +3721,143 @@ function register(p, td, signedIn) {
     }
   }
   return { ok: true, name, settled, message: `${name} is registered for ${event.label}.${asking ? " " + asking : ""} ${due}${sent}${lapsed ? " " + lapsed : ""}${byeWarnings.length ? " Warning: " + byeWarnings.join(" ") : ""}` };
+}
+
+function publishedRoundTimes_(description, count) {
+  const block = String(description || "").split(/\r?\n\s*\r?\n/)
+    .find(paragraph => /^Round times\r?\n/.test(paragraph));
+  if (!block) return [];
+  const times = block.split(/\r?\n/).slice(1).map((line, index) =>
+    line.match(new RegExp(`^• Round ${index + 1}: ((?:1[0-2]|[1-9]):[0-5][0-9] [AP]M)$`))?.[1]);
+  return times.length === count && times.every(Boolean) ? times : [];
+}
+
+function expectedRounds_(event, byes, zeros) {
+  const count = Number(event.rounds);
+  if (event.kind !== "entry" || event.format === "arena" || !Number.isSafeInteger(count) || count < 1 || count > 100) return null;
+  const missed = new Set([...byes, ...zeros].map(Number));
+  return Array.from({ length: count }, (_, i) => i + 1).filter(round => !missed.has(round));
+}
+
+function registrationAttendance_(sessions, rounds = null) {
+  const schedule = sessions.filter(Boolean).map(session => {
+    const start = new Date(session.scheduledStart || "");
+    const time = Number.isFinite(start.getTime()) ? Utilities.formatDate(start, TZ, "h:mm a z") : "";
+    return [session.label, time && `Event start: ${time}`, session.location].filter(Boolean).join(" · ");
+  });
+  if (rounds && !rounds.length) return [...schedule, "You have a bye for every round."].join("\n");
+  const times = sessions[0]?.roundTimes;
+  const plannedRounds = rounds?.map(round => times?.[round - 1] ? `${round} (${times[round - 1]})` : String(round));
+  return [
+    ...schedule,
+    rounds && `You're expected to play ${rounds.length === 1 ? "round" : "rounds"} ${andList(plannedRounds)}.`,
+    rounds && rounds[0] > 1 && `Your first round is round ${rounds[0]}. Check the event details and confirm when to arrive with the tournament director.`,
+    "Check in with the tournament director when you arrive. See the event details for any check-in deadline and round times.",
+  ].filter(Boolean).join("\n");
+}
+
+function registrationEmailLinks_(key, event, token, td) {
+  return [
+    event.page ? `Event details: ${SITE}${event.page}` : "",
+    td ? "To change your entry, reply to this email."
+      : `To change your entry, use ${entriesLink(key, event)} on the device you registered from, or reply to this email.`,
+    `Can't come? Withdraw here: ${ScriptApp.getService().getUrl()}?withdraw=${encodeURIComponent(token)}`,
+    `First tournament? ${SITE}/join/first-tournament/`,
+    "Questions: president@larimerchess.org",
+  ];
+}
+
+const TOURNAMENT_REMINDERS_ENABLED = "LCCC_TOURNAMENT_REMINDERS_ENABLED";
+const TOURNAMENT_REMINDER_PREFIX = "tournamentReminder:";
+
+function reminderStatus_() {
+  return {
+    enabled: PropertiesService.getScriptProperties().getProperty(TOURNAMENT_REMINDERS_ENABLED) === "true",
+    triggers: ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === "sendTournamentReminders").length,
+  };
+}
+
+/** Install once from the Apps Script editor as the registration owner. */
+function installTournamentReminderTrigger() {
+  const handler = "sendTournamentReminders";
+  if (!ScriptApp.getProjectTriggers().some(trigger => trigger.getHandlerFunction() === handler)) {
+    ScriptApp.newTrigger(handler).timeBased().atHour(9).everyDays(1).inTimezone(TZ).create();
+  }
+}
+
+function sendTournamentReminders() {
+  const props = PropertiesService.getScriptProperties();
+  const result = { sent: 0, failed: 0, deferred: 0 };
+  if (props.getProperty(TOURNAMENT_REMINDERS_ENABLED) !== "true") return result;
+  const today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+  const tomorrow = assistanceEligibleOn_(today, 1);
+  const events = clubEvents(true);
+  const scheduled = Object.entries(events).filter(([, event]) =>
+    event.first === tomorrow && event.kind !== "month" && event.page && !event.closed
+      && event.location && Number.isFinite(Date.parse(event.scheduledStart)));
+
+  const lock = lockTournaments();
+  try {
+    const claimed = props.getProperties();
+    for (const marker of Object.keys(claimed)) {
+      if (marker.startsWith(TOURNAMENT_REMINDER_PREFIX)
+        && marker.slice(TOURNAMENT_REMINDER_PREFIX.length, TOURNAMENT_REMINDER_PREFIX.length + 10) < today) {
+        props.deleteProperty(marker);
+      }
+    }
+    if (!scheduled.length) return result;
+    const { col, rows } = readEntries_();
+    let quota = MailApp.getRemainingDailyQuota();
+    for (const [key, event] of scheduled) {
+      const month = tomorrow.slice(0, 7);
+      // Prefer a whole-month entry if an old single-night entry still overlaps it.
+      const entries = rows.filter(row => row[col.Event] === event.event && active(row[col.Status])
+        && (row[col.Date] === tomorrow || (event.kind === "night" && row[col.Date] === month)));
+      entries.sort((a, b) => a[col.Date].localeCompare(b[col.Date]));
+      const seen = new Set();
+      for (const row of entries) {
+        const id = row[col["US Chess ID"]];
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const email = row[col.Email], token = row[col.Token];
+        if (row[col["Added by"]] !== "online" || !token
+          || !/^[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) continue;
+        const byes = byeList(row[col.Byes]), zeros = byeList(row[col["Zero-point byes"]]);
+        if (event.kind === "night" && [...byes, ...zeros].includes(tomorrow)) continue;
+        const rounds = expectedRounds_(event, byes, zeros);
+        if (rounds && !rounds.length) continue;
+        const digest = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, `${key}:${id}`));
+        const marker = `${TOURNAMENT_REMINDER_PREFIX}${tomorrow}:${digest}`;
+        if (claimed[marker]) continue;
+        if (quota <= 0) {
+          result.deferred++;
+          continue;
+        }
+        const entryKey = `${event.event}/${row[col.Date]}`;
+        const body = [
+          `${row[col.Name]} is registered for ${event.name} tomorrow.`,
+          registrationAttendance_([event], rounds),
+          ...registrationEmailLinks_(entryKey, events[entryKey] || event, token, false),
+        ].filter(Boolean).join("\n\n");
+        // Reserve before sending. A mail service error may occur after accepting the message.
+        props.setProperty(marker, "attempted");
+        quota--;
+        try {
+          MailApp.sendEmail({
+            to: email, replyTo: "president@larimerchess.org", name: "Larimer County Chess Club",
+            subject: `Tomorrow: ${event.name}`, body,
+          });
+          result.sent++;
+        } catch {
+          result.failed++;
+        }
+      }
+    }
+    if (result.failed || result.deferred) console.warn("Tournament reminder counts", result);
+    return result;
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function registrationInFirebase_() {
@@ -5464,10 +5618,10 @@ function toNight(p, td) {
       subject: `Changed: ${night.name}, ${night.label}`,
       body: [
         `${name} (US Chess ID ${row["US Chess ID"]}) is now registered for ${night.name}, ${night.label} only, instead of the whole month.`,
+        registrationAttendance_([night]),
         owed,
-        `Can't come? Withdraw here: ${ScriptApp.getService().getUrl()}?withdraw=${row.Token}`,
-        "Questions: president@larimerchess.org",
-      ].join("\n\n"),
+        ...registrationEmailLinks_(key, night, row.Token, td),
+      ].filter(Boolean).join("\n\n"),
     });
   }
   return { ok: true, message: `${name} is registered for ${night.label} only. ${owed}` };

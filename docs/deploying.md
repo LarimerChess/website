@@ -231,6 +231,15 @@ gh secret set NAME -R <owner>/<repo> < FILE
 | LCCC_GOOGLE_CALENDAR_TOKEN | google_auth.py --calendar, google-token-calendar.json (only if you kept the calendar syncs) | Sync calendars |
 | USCHESS_API_KEY | The key from step 4 | TD expirations |
 | LCCC_TD_EMAILS | JSON of each TD's US Chess ID and email, {"12345678": "td@example.org"}, for the reminders to report a tournament's results | Results |
+| LCCC_TOURNAMENT_REMINDERS_ENABLED | Set to `true` only after the registration owner has tested and enabled day-before emails | Registration |
+
+### Day-before tournament emails
+
+The registration owner runs `installTournamentReminderTrigger` once from the Apps Script editor. The trigger runs daily during the 9 a.m. hour in America/Denver. Leave the property unset until a test deployment with synthetic entries and controlled test addresses has confirmed that a second run skips the same entries. Install the production trigger and set the property to `true` only when ready to send. Delete the property to pause future runs.
+
+The job reads the published calendar and contacts active online entrants one at a time. It skips events without a published start and venue, private events, withdrawn entries, club nights the entrant has requested to miss, and numbered tournaments where the entrant has a bye for every round. It uses the address from the registration, including the parent or guardian address supplied for a youth entrant. The reminder contains event and entry details without payment information.
+
+The job reports counts for failed sends and recipients deferred by the daily mail quota. The owner can rerun `sendTournamentReminders` that day to process deferred recipients if quota is available. A send attempt is recorded before contacting the mail service because delivery can succeed even when the service reports an error. A rerun skips recorded attempts. Old attempt markers are cleared on subsequent enabled runs.
 | LCCC_JUNIOR_TD_IDS | The US Chess IDs of TDs who are minors, comma-separated; leave it out if you have none | TD expirations |
 
 The secrets keep their LCCC names unless you rename them in the workflows too. Action logs are public, so nothing you add to a script may print an email address or a junior TD.

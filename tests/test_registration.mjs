@@ -1556,10 +1556,11 @@ for (const store of STORES) {
     const { gs, rows } = load({ Entries: [], Tournaments: [], Players: [], Rounds: [] }, {}, store);
     const event = "classic", date = "2026-10-12", key = `${event}/${date}`;
     gs.clubEvents = () => ({ [key]: { event, name: "Classic", page: "/events/classic/", kind: "entry",
-      label: date, first: date, last: date, closes: `${date}T10:00:00-06:00`, capacity: 1 } });
+      label: date, first: date, last: date, closes: `${date}T10:00:00-06:00`, capacity: 1,
+      scheduledStart: `${date}T10:00:00-06:00`, location: "Chess Hall, 100 Main St", rounds: "3" } });
     const formatDate = gs.Utilities.formatDate;
     gs.Utilities.formatDate = (d, zone, pattern) =>
-      pattern === "yyyy-MM-dd" ? "2026-10-13" : formatDate(d, zone, pattern);
+      pattern === "yyyy-MM-dd" ? "2026-10-13" : pattern === "h:mm a z" ? "10:00 AM MDT" : formatDate(d, zone, pattern);
     gs.PropertiesService.getScriptProperties().setProperty(`publicLimit:${key}`, "0");
     gs.noteContact = () => {};
     gs.ageCategory = () => "Adult";
@@ -1579,6 +1580,12 @@ for (const store of STORES) {
     const late = gs.doPost({ parameter: { ...fields, id: "66666666", last: "Ash", byes: "3", zeroByes: "1" } });
     assert.equal(late.ok, true, JSON.stringify(late));
     assert.match(mail.at(-1).body, /Round 1 is already paired/);
+    assert.match(mail.at(-1).body, /expected to play rounds 1 and 2/);
+    assert.match(mail.at(-1).body, /10:00 AM MDT · Chess Hall, 100 Main St/);
+    assert.match(mail.at(-1).body, /Check in with the tournament director/);
+    assert.match(mail.at(-1).body, /\/entries\/\?event=classic\/2026-10-12/);
+    assert.match(mail.at(-1).body, /\?withdraw=uuid/);
+    assert.match(mail.at(-1).body, /\/join\/first-tournament\//);
     const entrant = rows("Players").find((r) => r["US Chess ID"] === "66666666");
     eq([entrant["No."], entrant.Byes, entrant["Zero-point byes"]], ["3", "3", ""]);
 
@@ -1596,6 +1603,76 @@ for (const store of STORES) {
     assert.equal(rows("Players").length, 4, "a rated tournament roster stays fixed");
   });
 }
+
+test("registration reminder setup is authenticated and idempotent", () => {
+  const { gs } = load({});
+  const triggers = [];
+  gs.ScriptApp.getProjectTriggers = () => triggers;
+  gs.ScriptApp.newTrigger = handler => ({
+    timeBased() { return this; },
+    atHour(hour) { assert.equal(hour, 9); return this; },
+    everyDays(days) { assert.equal(days, 1); return this; },
+    inTimezone(zone) { assert.equal(zone, "America/Denver"); return this; },
+    create() { triggers.push({ getHandlerFunction: () => handler }); },
+  });
+  const post = (action, password) => gs.doPost({ parameter: { action, password } });
+  assert.ok(post("installDayBeforeReminders", "").login);
+  eq(post("reminderStatus", "sheet"), { enabled: false, triggers: 0 });
+  eq(post("installDayBeforeReminders", "sheet"), { enabled: true, triggers: 1 });
+  eq(post("installDayBeforeReminders", "sheet"), { enabled: true, triggers: 1 });
+});
+
+test("day-before reminders only contact eligible entries and reserve each delivery once", () => {
+  const today = "2026-10-31", tomorrow = "2026-11-01";
+  const event = { event: "club", name: "Club Chess", first: tomorrow, label: "Sunday, November 1, 2026",
+    kind: "night", page: "/events/club/", scheduledStart: tomorrow + "T18:00:00-07:00", location: "Chess Hall" };
+  const { gs } = load({});
+  const roundTimes = gs.publishedRoundTimes_("Format: Swiss.\n\nRound times\n• Round 1: 10:00 AM\n• Round 2: 12:15 PM\n• Round 3: 2:30 PM\n\nSome rounds may run long.", 3);
+  eq(roundTimes, ["10:00 AM", "12:15 PM", "2:30 PM"]);
+  eq(gs.publishedRoundTimes_("Round times\n• Round 1: 10:00 AM\n• Round 2: after lunch", 2), []);
+  const classic = { ...event, kind: "entry", event: "classic", name: "Classic", rounds: "3", roundTimes };
+  const props = gs.PropertiesService.getScriptProperties();
+  const header = ["Event", "Date", "US Chess ID", "Name", "Status", "Email", "Token", "Added by", "Byes", "Zero-point byes"];
+  const player = (id, date, status = "registered", origin = "online", byes = "", zeros = "", slug = "club") => [
+    slug, date, id, "Player " + id, status, `player${id}@example.com`, "token-" + id, origin, byes, zeros,
+  ];
+  gs.readEntries_ = () => ({ col: Object.fromEntries(header.map((name, i) => [name, i])), rows: [
+    player("1", "2026-11"), player("1", tomorrow),
+    player("2", tomorrow, "withdrawn"), player("3", "2026-11", "registered", "online", tomorrow),
+    player("4", "2026-11", "registered", "online", "", tomorrow), player("5", tomorrow, "registered", "TD"),
+    player("6", tomorrow), player("7", tomorrow, "registered", "online", "", "", "cancelled"),
+    player("8", tomorrow, "registered", "online", "", "", "private"),
+    player("9", tomorrow, "registered", "online", "1", "3", "classic"),
+    player("10", tomorrow, "registered", "online", "1", "2, 3", "classic"),
+  ] });
+  let calendarReads = 0;
+  gs.clubEvents = (fresh) => {
+    if (fresh) calendarReads++;
+    return { [`club/${tomorrow}`]: event, "club/2026-11": { ...event, kind: "month" },
+      [`classic/${tomorrow}`]: classic,
+      [`private/${tomorrow}`]: { ...event, event: "private", closed: true } };
+  };
+  gs.Utilities.formatDate = (_d, _tz, pattern) => pattern === "yyyy-MM-dd" ? today : "6:00 PM MST";
+  const attempted = [];
+  gs.MailApp = { getRemainingDailyQuota: () => 10, sendEmail(message) {
+    attempted.push(message);
+    if (message.to === "player6@example.com") throw new Error("uncertain delivery");
+  } };
+  eq(gs.sendTournamentReminders(), { sent: 0, failed: 0, deferred: 0 });
+  assert.equal(calendarReads, 0);
+  props.setProperty("LCCC_TOURNAMENT_REMINDERS_ENABLED", "true");
+  props.setProperty("tournamentReminder:2026-10-30:old", "attempted");
+  eq(gs.sendTournamentReminders(), { sent: 2, failed: 1, deferred: 0 });
+  eq(gs.sendTournamentReminders(), { sent: 0, failed: 0, deferred: 0 });
+  assert.equal(calendarReads, 2);
+  assert.equal(props.getProperty("tournamentReminder:2026-10-30:old"), null);
+  eq(attempted.map(message => message.to), ["player1@example.com", "player6@example.com", "player9@example.com"]);
+  assert.match(attempted[0].body, /6:00 PM MST · Chess Hall/);
+  assert.match(attempted[0].body, /\?withdraw=token-1/);
+  assert.match(attempted[2].body, /expected to play round 2 \(12:15 PM\)/);
+  assert.match(attempted[2].body, /Your first round is round 2/);
+  assert.match(attempted[2].body, /Event start:/);
+});
 
 // A running Swiss without the report columns: round 1 posted, round 2 saved but not posted.
 function reporting(cache, store) {
@@ -1989,17 +2066,18 @@ test("byes asked for when registering: one, online or on the desk, a month's by 
 
   assert.equal(register({ byes: "3" }).message, "Ann Ash is registered for Saturday, November 7, 2026. Byes asked for: round 3."
     + " The TD will confirm the fee when you arrive. A confirmation is on its way to ann@example.com.");
-  assert.equal(mail[0].body.split("\n\n")[1], "Byes asked for: round 3. To change them, go to"
-    + " https://larimerchess.org/entries/?event=classic/2026-11-07 on the device you registered from, or email president@larimerchess.org.");
+  assert.ok(mail[0].body.split("\n\n").includes("Byes asked for: round 3."));
+  assert.match(mail[0].body, /To change your entry, use .*\/entries\/\?event=classic\/2026-11-07 on the device you registered from/);
   assert.match(mail[0].body, /View balances and pay online: https:\/\/larimerchess\.org\/pay\/\?uscfid=66666666\n/);
   const desk = gs.register({ event: "classic", date: "2026-11-07", id: "77777777", category: "Adult", email: "ben@example.com", byes: "4, 4" }, true);
   assert.match(desk.message, /^Ben Birch is registered for Saturday, November 7, 2026\. Byes asked for: round 4\. /);
-  assert.equal(mail[1].body.split("\n\n")[1], "Byes asked for: round 4. To change them, email president@larimerchess.org.",
-    "a player the TD registered has no device that saved them");
+  assert.ok(mail[1].body.split("\n\n").includes("Byes asked for: round 4."));
+  assert.match(mail[1].body, /To change your entry, reply to this email/);
   const month = register({ event: "monday-club-night-at-peak", date: "2099-10", byes: "2099-10-26" }, true);
   assert.match(month.message, /^Ann Ash is registered for all Mondays in October 2099\. Nights you'll miss: Monday, October 26\. /);
-  assert.equal(mail[2].body.split("\n\n")[1], "Nights you'll miss: Monday, October 26. To change them, email"
-    + " president@larimerchess.org.", "registered at the desk, the email gives no link to the device's Entries page");
+  assert.ok(mail[2].body.split("\n\n").includes("Nights you'll miss: Monday, October 26."));
+  assert.match(mail[2].body, /To change your entry, reply to this email/);
+  assert.doesNotMatch(mail[2].body, /\/entries\/\?event=/);
   assert.equal(gs.register({ event: "classic", date: "2026-11-07", id: "33333333", category: "Adult" }, true).ok, true, "byes are optional");
   eq(rowsOf(sheets.Entries).map((r) => [r.Date, r["US Chess ID"], r.Byes]), [["2026-11-07", "66666666", "3"], ["2026-11-07", "77777777", "4"],
     ["2099-10", "66666666", "2099-10-26"], ["2026-11-07", "33333333", ""]]);
