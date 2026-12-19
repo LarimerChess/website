@@ -720,7 +720,7 @@ test("the opening upper group keeps one pairing point across rounds, without cha
   assert.notDeepEqual(opponents(second.games), opponents(Pairing.pairRound(t, { accelerated: false }).games));
   assert.deepEqual(Pairing.pairRound(t, { extra: true }), Pairing.pairRound(t, { extra: true, accelerated: false }));
   t.rounds.push({ games: second.games.map(g => ({ ...g, result: "1/2-1/2" })), byes: [] });
-  const third = Pairing.pairRound(t, { accelerated: true });
+  const third = Pairing.pairRound(t);
   assert.equal(third.games.length, 4);
   assert.ok(third.games.every(sameGroup));
   assert.ok(Pairing.standings(t).every(p => p.score === 1));
@@ -738,9 +738,9 @@ test("one real point catches the upper group even after two rounds", () => {
     white: String(i), black: String(8 + (i + 1) % 8), result: "0-1",
   })), byes: [] });
   const cross = g => (Number(g.white) < 8) !== (Number(g.black) < 8);
-  const third = Pairing.pairRound(t, { accelerated: true });
+  const third = Pairing.pairRound(t);
   assert.equal(third.games.length, 8);
   assert.ok(third.games.every(cross));
-  assert.deepEqual(Pairing.pairRound(t), Pairing.pairRound(t, { accelerated: false }));
+  assert.deepEqual(third, Pairing.pairRound(t, { accelerated: true }));
   assert.ok(!Pairing.pairRound(t, { accelerated: false }).games.some(cross));
 });

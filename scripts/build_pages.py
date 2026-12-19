@@ -58,7 +58,7 @@ LABEL = re.compile(r"^(?:Cost(?: for [^:]+)?|Time control):")
 SWISS_PAIRING_NOTICE = (
     "In round one, single-section events normally use accelerated pairings within rating groups to reduce large rating gaps. "
     "Events with multiple sections normally use standard Swiss pairings. "
-    "With acceleration, the upper group gets one extra point for pairing only. Standings use actual scores. The director can continue acceleration in round two. Standard Swiss resumes afterward unless the director extends acceleration."
+    "Acceleration continues by default in each later round. The upper group gets one extra point for pairing only. Standings use actual scores. The director can turn off acceleration for a round."
 )
 ROUND_TIME = re.compile(r"^\s*[•*-]\s+Round (\d+): (\d{1,2}:\d\d [AP]M)", re.M)
 LINK = re.compile(r"https?://[^\s<>\"]*[^\s<>\".,;:!?)]|[\w.+-]+@[\w-]+\.[\w.-]*\w")

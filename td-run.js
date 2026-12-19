@@ -331,11 +331,11 @@ function renderCheckin(t, parts, next) {
   const roundKey = JSON.stringify([next, parts.length, carry.map(s => s.key)]);
   if (accelerationRound !== roundKey) {
     accelerationRound = roundKey;
-    runAccelerated.checked = next === 1 ? parts.length === 1 : next === 2 && carry.length > 0;
+    runAccelerated.checked = next === 1 ? parts.length === 1 : carry.length > 0;
   }
   runAccelerated.disabled = next > 1 && !carry.length;
   document.getElementById("run-accelerated-hint").textContent = next === 1
-    ? "Split the field by rating. The upper group gets one pairing point in round 2 by default."
+    ? "Split the field by rating. The upper group gets one pairing point in each later round by default."
     : carry.length
       ? "Give the upper group from round 1 one extra point for this round's pairings only. Standings stay unchanged."
       : "No accelerated rating groups found in round 1.";

@@ -13,8 +13,8 @@
 //
 // pairRound(tournament, { halfByes, zeroByes, absent, house, out, coin, accelerated, extra }) returns { games: [{ board, white, black }], byes, notes }
 // for the next round. coin, for round one: "white" if the higher-rated player on board one has white;
-// accelerated splits round one's available players into two rating groups. Round two defaults to one
-// pairing point for the upper group. Later rounds require explicit opt-in. extra, for
+// accelerated splits round one's available players into two rating groups. Later rounds carry one
+// pairing point for the upper group unless accelerated is false. extra, for
 // an extra rated games section, whose odd player has the round unplayed rather than a full-point bye.
 //
 // A tournament with sections also has sections: [{ name, under }] and each player's section;
@@ -525,8 +525,7 @@
       }
     }
     const firstGames = tournament.rounds.every((r) => !r.games.length);
-    const carry = options.accelerated ?? (tournament.rounds.length === 1);
-    if (!firstGames && !options.extra && carry) {
+    if (!firstGames && !options.extra && options.accelerated !== false) {
       const upper = accelerationGroup(tournament);
       for (const p of playing) if (upper.has(p.id)) p.score += 1;
     }
