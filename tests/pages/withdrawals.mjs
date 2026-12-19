@@ -7,6 +7,30 @@ const completed = () => ({ posted: true, out: [], byes: [], games: [
   { board: 2, white: "22222222", black: "44444444", result: "1-0", section: "" },
 ] });
 
+for (const [available, even] of [[false, false], [true, false], [true, true]]) {
+  const state = deskState([]);
+  state.held.players[2].house = true;
+  const tab = await mocked("/td/ house player", state.answer);
+  await signIn(tab);
+  const selector = '.run-this-round[data-id="33333333"]';
+  await tab.waitForSelector(selector);
+  if (await tab.$eval(selector, (s) => s.value !== "absent")) fail("House player starts available");
+  if (available) await tab.select(selector, "house");
+  if (even) await tab.select('.run-this-round[data-id="22222222"]', "half");
+  await press(tab, ".run-pair");
+  await tab.waitForSelector(".run-pairings:not([hidden])");
+  await press(tab, ".run-post");
+  await tab.waitForFunction(() => document.querySelector(".run-round-title").textContent === "Round 1: results");
+  const { games, byes } = state.held.rounds[0];
+  const plays = available && !even;
+  const label = `House player available=${available}, even field=${even}`;
+  games.some((g) => [g.white, g.black].includes("33333333")) === plays
+    && (plays || byes.some((b) => b.id === "33333333" && b.kind === "unplayed"))
+    && byes.some((b) => b.kind === "bye") === !available
+    ? pass(label) : fail(label + JSON.stringify({ games, byes }));
+  await tab.close();
+}
+
 for (const scenario of [
   { label: "all players present" },
   { label: "withdrawn this round", from: 2 },

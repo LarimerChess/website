@@ -103,7 +103,7 @@ const TZ = "America/Denver";
 const DOLLARS = /^(\d+(\.\d\d?)?|\.\d\d?)$/;
 const HEADER = ["Registered", "Event", "Date", "US Chess ID", "Name", "Category", "Amount", "Paid", "Paid on", "Regular rating",
   "Quick rating", "Membership expires", "Email", "Status", "Added by", "Token", "Phone", "Paid by", "Rating fee",
-  "Discount", "Discount note", "Byes", "Zero-point byes", "Payment reference", "Payment review"];
+  "Discount", "Discount note", "Byes", "Zero-point byes", "Payment reference", "Payment review", "House player"];
 const MOVED = "moved to month";
 const TO_NIGHT = "moved to night";
 const PAYMENT_HEADER = ["No.", "Recorded", "Token", "Event", "Date", "US Chess ID", "Name", "Type", "Method", "Received",
@@ -1548,6 +1548,7 @@ function doPost(e) {
       case "messages": return json(voiceMessages());
       case "search": return json({ players: search(p.q) });
       case "register": return json(register(p, true, td));
+      case "registerHouse": return json(register({ ...p, house: "1" }, true, td));
       case "registrationMaintenance": return json(setRegistrationMaintenance_(p.enabled));
       case "entries": return json({ entries: entries(`${p.event}/${p.date}`, true) });
       case "paymentManagement": return json(paymentManagement_(p));
@@ -1669,6 +1670,7 @@ function entries(key, td, read, paymentToken) {
       if (zeros.length) entry.zeroByes = zeros;
       if (td) {
         const token = r[col.Token];
+        if (r[col["House player"]] === "yes") entry.house = true;
         Object.assign(entry, { out, category: r[col.Category], email: r[col.Email], expires: r[col["Membership expires"]],
           addedBy: r[col["Added by"]], token, date: r[col.Date], phone: r[col.Phone] });
         if (protectedTokens.has(token) || (!paymentToken && stripeBalance(r, col, book, undefined, ledger).balanceCents === 0)) {
@@ -2423,21 +2425,31 @@ function nightLabel(date) {
   return Utilities.formatDate(new Date(date + "T12:00:00Z"), TZ, "EEEE, MMMM d");
 }
 
-/** The rounds of a month that each player who entered it night by night plays, by US Chess ID: their nights'
- *  places in its Round dates. A player with the whole month, or with no entry, plays every round, so isn't here. */
-function nightRounds(key, info) {
+/** TD check-in defaults by player. A player can fill in one night and pay normally on another. */
+function checkinDefaults(key, info) {
   const dates = roundDates(info);
-  if (!dates.length) return {};
   const [event, month] = key.split("/");
   const { col, rows } = readEntries_();
-  const mine = rows.filter((r) => r[col.Event] === event && active(r[col.Status]) && r[col.Date].startsWith(month));
+  const mine = rows.filter((r) => r[col.Event] === event && active(r[col.Status])
+    && (r[col.Date] === month || r[col.Date].startsWith(month + "-")));
   const whole = new Set(mine.filter((r) => r[col.Date] === month).map((r) => r[col["US Chess ID"]]));
   const out = {};
   for (const r of mine) {
     const id = r[col["US Chess ID"]];
-    if (whole.has(id)) continue;
-    out[id] = [...(out[id] || []), dates.indexOf(r[col.Date]) + 1].filter(Boolean).sort((a, b) => a - b);
+    const house = r[col["House player"]] === "yes";
+    if (r[col.Date] === month) {
+      if (house) out[id] = { house: true };
+      continue;
+    }
+    if (whole.has(id) || !dates.length) continue;
+    const round = dates.indexOf(r[col.Date]) + 1;
+    if (!round) continue;
+    const player = out[id] || (out[id] = { nights: [] });
+    player.nights.push(round);
+    player.nights.sort((a, b) => a - b);
+    if (house) player.houseNights = [...(player.houseNights || []), round];
   }
+  for (const player of Object.values(out)) player.houseNights?.sort((a, b) => a - b);
   return out;
 }
 
@@ -3587,7 +3599,12 @@ function register(p, td, signedIn) {
       : "Online registration isn't available for this player. Questions: president@larimerchess.org" };
   }
   const category = td && CATEGORIES.includes(p.category) ? p.category : ageCategory(id, event.first);
-  const amount = category ? price(event, category) : null;
+  const house = td && p.house === "1";
+  if (house && event.format === "arena") return { error: "A house player needs Swiss pairings." };
+  if (house && (event.format === "quad" || ROUND_ROBINS.includes(event.format))) {
+    return { error: "A house player needs Swiss pairings. A round robin has fixed opponents." };
+  }
+  const amount = house ? 0 : category ? price(event, category) : null;
 
   const lock = lockTournaments();
   let token;
@@ -3614,10 +3631,10 @@ function register(p, td, signedIn) {
     if (zero.error) return zero;
     zeros = zero.list;
     token = Utilities.getUuid();
-    const ratingDue = ratingFee(event, prices().fees);
+    const ratingDue = house ? 0 : ratingFee(event, prices().fees);
     const row = {
       Registered: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm"), Event: p.event, Date: p.date,
-      "US Chess ID": id, Name: name, Category: category || "", Amount: amount === null ? "" : money(amount),
+      "US Chess ID": id, Name: name, Category: category || "", "House player": house ? "yes" : "", Amount: amount === null ? "" : money(amount),
       "Regular rating": rating(member, "R"), "Quick rating": rating(member, "Q"),
       "Membership expires": member.expirationDate || "", Email: email, Status: "registered",
       "Added by": !td ? "online" : signedIn ? `TD (${signedIn.name})` : "TD", Token: token, Phone: phone,
@@ -3644,7 +3661,8 @@ function register(p, td, signedIn) {
   const owed = amount === null ? null : Math.round((amount - credited) * 100) / 100;
   const credit = credited ? ` after $${money(credited)} already paid for its nights` : "";
   const settled = protectedEntry || owed === 0;
-  const due = protectedEntry ? "Nothing more is due."
+  const due = house ? "No fee. You're registered as a house player to play as needed."
+    : protectedEntry ? "Nothing more is due."
     : owed === null ? "The TD will confirm the fee when you arrive."
     : amount === 0 ? `No fee (${category.toLowerCase()}).`
     : owed === 0 ? `Nothing more is due: what was paid for its nights covers it.`
@@ -5207,9 +5225,9 @@ function syncPlayersLocked(key, info, id) {
       "Zero-point byes": swiss ? byeRounds(e.zeroByes || [], info).join(", ") : "", ...records[e.id] });
   }
   addRows(t, added);
-  // A player who entered single nights of a month didn't enter the rounds before them, so has no late bye.
+  // Players who enter single nights or fill in as house players don't earn automatic late byes.
   const month = key.split("/")[1].length === 7;
-  const whole = new Set(entrants.filter((e) => !month || e.for === "Whole month").map((e) => e.id));
+  const whole = new Set(entrants.filter((e) => !e.house && (!month || e.for === "Whole month")).map((e) => e.id));
   const missed = swiss ? added.filter((a) => whole.has(a["US Chess ID"]) && !ROUND_ROBINS.includes(formatOf(info, defs.find((d) => d.name === a.Section))))
     .flatMap((a) => lateByes(key, info, a)) : [];
   addRows(table("Rounds"), missed);
@@ -5402,10 +5420,11 @@ function toNight(p, td) {
     if (!td && held.received) {
       return { error: `${name} has paid for the month, so the TD switches it at the event and refunds the difference.` };
     }
-    const amount = month[col.Category] ? price(night, month[col.Category]) : null;
-    const ratingDue = ratingFee(night, prices().fees);
+    const house = month[col["House player"]] === "yes";
+    const amount = house ? 0 : month[col.Category] ? price(night, month[col.Category]) : null;
+    const ratingDue = house ? 0 : ratingFee(night, prices().fees);
     row = { ...partyOf(month, col), Date: p.date, Registered: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm"),
-      Category: month[col.Category], Amount: amount === null ? "" : money(amount), "Regular rating": month[col["Regular rating"]],
+      Category: month[col.Category], "House player": house ? "yes" : "", Amount: amount === null ? "" : money(amount), "Regular rating": month[col["Regular rating"]],
       "Quick rating": month[col["Quick rating"]], "Membership expires": month[col["Membership expires"]], Email: month[col.Email],
       Status: "registered", "Added by": !td ? "online" : td.name ? `TD (${td.name})` : "TD", Token: Utilities.getUuid(),
       Phone: month[col.Phone], "Rating fee": ratingDue === null ? "" : money(ratingDue) };
@@ -5462,7 +5481,7 @@ function touch(...scopes) {
 function tournament(key, td) {
   const info = table("Tournaments").rows.find((r) => r.Key === key);
   if (!info) return null;
-  const entered = td ? nightRounds(key, info) : {};
+  const entered = td ? checkinDefaults(key, info) : {};
   const players = table("Players").rows.filter((r) => r.Key === key)
     .sort((a, b) => Number(a["No."]) - Number(b["No."]))
     .map((r) => {
@@ -5475,7 +5494,7 @@ function tournament(key, td) {
       if (byes.length) player.byes = byes;
       const zeros = byeRounds(byeList(r["Zero-point byes"]), info);
       if (zeros.length) player.zeroByes = zeros;
-      if (entered[player.id]) player.nights = entered[player.id];
+      if (entered[player.id]) Object.assign(player, entered[player.id]);
       return player;
     });
   const lines = table("Rounds").rows.filter((r) => r.Key === key && (td || r.Posted));

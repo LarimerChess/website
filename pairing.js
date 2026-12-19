@@ -11,7 +11,7 @@
 //     byes: the rounds players have no game in; kind is bye (1 point), half (0.5), zero, or unplayed (0)
 //     out: withdrawn or expelled before this round, and in every later round
 //
-// pairRound(tournament, { halfByes, zeroByes, absent, out, coin, accelerated, extra }) returns { games: [{ board, white, black }], byes, notes }
+// pairRound(tournament, { halfByes, zeroByes, absent, house, out, coin, accelerated, extra }) returns { games: [{ board, white, black }], byes, notes }
 // for the next round. coin, for round one: "white" if the higher-rated player on board one has white;
 // accelerated splits round one's available players into two rating groups before pairing; extra, for
 // an extra rated games section, whose odd player has the round unplayed rather than a full-point bye.
@@ -474,6 +474,16 @@
 
   function pairRound(tournament, options = {}) {
     const info = histories(tournament);
+    // A house player's missed rounds count as draws for grouping only. Leave recorded scores alone.
+    for (const id of options.house || []) {
+      const player = info.get(id);
+      if (!player) continue;
+      for (const round of tournament.rounds) {
+        if (round.games.some((g) => g.white === id || g.black === id)) continue;
+        const bye = round.byes?.find((b) => b.id === id);
+        if (!bye || byeKind(bye) === "unplayed") player.score += 0.5;
+      }
+    }
     const halfByes = new Set(options.halfByes || []);
     const absent = new Set(options.absent || []);
     const zeroByes = new Set(options.zeroByes || []);

@@ -283,6 +283,7 @@ desk.on("request", async (request) => {
             { id: "m1", at: "2026-10-18T15:05:00.000Z", kind: "Missed call", phone: "", from: "Unknown", name: "", text: "" }] },
           refresh: { ok: true, message: "Refreshed 3 entry lists and 1 tournament." },
           search: { players: [{ id: "87654321", name: "Zed Newcomer", state: "CO", rating: "1100", expires: "2027-01-31" }] },
+          registerHouse: { ok: true, message: "Test Player is registered as a house player." },
           register: { ok: true, message: "Test Player is registered." },
           entries: { entries: [{ name: "Test Player", id: "12345678", rating: "1500", for: "Whole month", category: "Adult", amount: "16.50", due: "16.50", card: "17.42", email: "", expires: "2027-01-31", token: "t1", date: "2026-10" },
             { name: "Night Player", id: "22345678", rating: "1400", for: "Monday, October 12", category: "Senior (65+)", amount: "5.50", due: "5.50", card: "6.14", email: "night@example.com", phone: "970-555-0102", expires: "2027-01-31", token: "t2", date: "2026-10-12" }] },
@@ -293,7 +294,7 @@ desk.on("request", async (request) => {
           incidents: { incidents: [] },
           tournament: { tournament: null } }[p.action];
     // Registering answers slowly, like the real script, so its busy overlay can be checked.
-    if (p.action === "register") await new Promise((resolve) => setTimeout(resolve, 1500));
+    if (p.action === "register" || p.action === "registerHouse") await new Promise((resolve) => setTimeout(resolve, 1500));
     request.respond({ headers: { "Access-Control-Allow-Origin": "*" }, contentType: "application/json", body: JSON.stringify(body) });
   } else {
     request.continue();
@@ -318,6 +319,7 @@ await desk.type("#td-player", "test pl");
 await desk.waitForSelector("#td-players:not([hidden]) [role=option]");
 await desk.keyboard.press("ArrowDown");
 await desk.keyboard.press("Enter");
+await desk.click('.td-register [name="house"]');
 await desk.click(".td-register button[type=submit]");
 // The form clears immediately, and the overlay waits for the first player to finish saving.
 const whileSaving = await desk.evaluate(() => ({ field: document.querySelector("#td-player").value,
@@ -417,12 +419,15 @@ await desk.click(".td-refresh");
 await desk.waitForFunction(() => document.querySelector(".td-register-status").textContent.startsWith("Refreshed"));
 deskCalls.some((c) => c.action === "refresh") ? pass("TD desk refreshes the public pages' copies") : fail("TD desk didn't ask to refresh");
 await desk.$eval("#td-player", (i) => { i.value = ""; i.dispatchEvent(new Event("input")); });
-const sentByDesk = deskCalls.find((c) => c.action === "register") || {};
+const registrations = deskCalls.filter((c) => ["register", "registerHouse"].includes(c.action));
+const sentByDesk = registrations[0] || {};
+sentByDesk.action === "registerHouse" && registrations[1]?.action === "register"
+  ? pass("House player applies only to the selected registration") : fail("House player registration or reset");
 sentByDesk.email === "test@example.com" && sentByDesk.phone === "970-555-0100"
   ? pass("TD desk fills in a known player's email and phone") : fail(`TD desk contact: ${JSON.stringify(sentByDesk)}`);
 sentByDesk.event === "club-night" && sentByDesk.date === "2026-10" && sentByDesk.id === "12345678"
   ? pass("TD desk finds a player and registers them") : fail(`TD desk sent ${JSON.stringify(sentByDesk)}`);
-whileSaving.field === "" && whileSaving.pending === 1 && whileSaving.overlay && deskCalls.filter((c) => c.action === "register").length === 2
+whileSaving.field === "" && whileSaving.pending === 1 && whileSaving.overlay && registrations.length === 2
   ? pass("TD desk shows its busy overlay while saving, then takes the next player") : fail(`TD desk while saving: ${JSON.stringify(whileSaving)}`);
 await desk.click(".td-entries tbody tr td:nth-child(9) button");
 await desk.waitForFunction(() => document.querySelector(".td-register-status").textContent.includes("paid $15"));

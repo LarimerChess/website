@@ -477,6 +477,11 @@ function byeRounds(key) {
 /** The register form's Byes for the chosen event, keeping the boxes checked when keep is set, as when its
  *  tournament loads again. A round already paired isn't offered: the TD gives it under Byes and unplayed rounds. */
 function showRegisterByes(keep = false) {
+  const house = registerForm.elements.house;
+  const item = choices.find((c) => c.key === choice.value);
+  const format = loadedTournament?.key === choice.value ? loadedTournament.format : item?.format;
+  house.disabled = ["quad", "arena", "rr", "drr"].includes(format);
+  if (house.disabled) house.checked = false;
   const kept = new Set(keep ? [...tdByes.querySelectorAll(":checked")].map((box) => box.value) : []);
   const rounds = byeRounds(choice.value).filter((r) => !r.paired);
   tdByes.querySelector(".td-byes-boxes").replaceChildren(...rounds.map(({ value, label }) => {
@@ -484,8 +489,10 @@ function showRegisterByes(keep = false) {
     wrap.append(Object.assign(document.createElement("input"), { type: "checkbox", value, checked: kept.has(value) }), ` ${label}`);
     return wrap;
   }));
-  tdByes.hidden = !rounds.length;
+  tdByes.hidden = house.checked || !rounds.length;
 }
+
+registerForm.elements.house.addEventListener("change", () => showRegisterByes());
 
 /** An entry's Byes: advance requests and corrections to posted rounds without a game. */
 function showEntryByes(cell, e) {
@@ -594,7 +601,7 @@ const saving = document.querySelector(".td-saving");
 function save(job, item) {
   item.className = "td-save-pending";
   item.replaceChildren(`Saving ${job.player.name} (${job.player.id}) for ${job.label}…`);
-  call("register", job.fields)
+  call(job.action, job.fields)
     .then((result) => {
       item.className = result.ok ? "td-save-done" : "td-save-failed";
       item.replaceChildren(result.message || result.error);
@@ -632,6 +639,7 @@ registerForm.addEventListener("submit", (event) => {
   const [eventName, date] = choice.value.split("/");
   const byes = [...tdByes.querySelectorAll(":checked")].map((box) => box.value).join(", ");
   const job = {
+    action: registerForm.elements.house.checked ? "registerHouse" : "register",
     player, label: choice.selectedOptions[0]?.textContent || choice.value,
     fields: { event: eventName, date, id: player.id, category: registerForm.elements.category.value,
       email: registerForm.elements.email.value, phone: player.phone || "", ...(byes ? { byes } : {}) },
@@ -645,7 +653,8 @@ registerForm.addEventListener("submit", (event) => {
   chosen.textContent = "";
   registerForm.elements.email.value = "";
   registerForm.elements.category.value = "";
-  for (const box of tdByes.querySelectorAll(":checked")) box.checked = false;
+  registerForm.elements.house.checked = false;
+  showRegisterByes();
   playerInput.focus();
 });
 
@@ -683,7 +692,7 @@ async function showDeskEntries(quiet = false) {
     const off = [e.credit && `$${e.credit} credit`, e.discount && `$${e.discount} discount`].filter(Boolean).join(" and ");
     for (const text of [e.name, e.id, e.rating || "Unrated", e.for]) row.insertCell().textContent = text;
     showEntryByes(row.insertCell(), e);
-    for (const text of [e.category || "?", e.settled ? "—" : !e.due ? "?" : `$${e.due}${off ? ` after ${off}` : ""}`]) {
+    for (const text of [e.house ? "House player" : e.category || "?", e.settled ? "—" : !e.due ? "?" : `$${e.due}${off ? ` after ${off}` : ""}`]) {
       row.insertCell().textContent = text;
     }
     const send = async (button, action, fields) => {
@@ -745,7 +754,7 @@ async function showDeskEntries(quiet = false) {
         if (!confirm(`Change ${e.name} to ${month.label}?`)) return;
         toMonth.disabled = true;
         const [, date] = month.key.split("/");
-        const result = await call("register", { event: eventName, date, id: e.id, category: e.category, email: e.email, phone: e.phone || "" });
+        const result = await call(e.house ? "registerHouse" : "register", { event: eventName, date, id: e.id, category: e.category, email: e.email, phone: e.phone || "" });
         deskStatus.textContent = result.message || result.error;
         showDeskEntries();
       });

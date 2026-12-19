@@ -2008,6 +2008,29 @@ test("byes asked for when registering: one, online or on the desk, a month's by 
   assert.ok(!("byes" in gs.entries("classic/2026-11-07", true)[0]), "a list without byes has none to show");
 });
 
+test("only the desk can register a house player, with neither entry nor rating fees", () => {
+  const t = byes();
+  const fields = { action: "registerHouse", event: "classic", date: "2026-11-07", id: "66666666",
+    category: "Under 18", email: "ann@example.com" };
+  const refused = t.gs.doPost({ parameter: fields });
+  assert.ok(refused.error);
+  const arena = t.gs.doPost({ parameter: { ...fields, password: "sheet", event: "arena", date: "2026-10-31" } });
+  assert.match(arena.error, /needs Swiss pairings/);
+  const result = t.gs.doPost({ parameter: { ...fields, password: "sheet" } });
+  assert.equal(result.settled, true);
+  assert.match(t.mail[0].body, /No fee.*house player/);
+  assert.doesNotMatch(t.mail[0].body, /pay online/);
+  const key = "classic/2026-11-07";
+  const [row] = rowsOf(t.sheets.Entries);
+  eq([row.Amount, row["Rating fee"], row.Category], ["0", "0", "Under 18"]);
+  assert.equal(t.gs.entries(key, true)[0].house, true);
+  assert.equal(t.gs.entries(key, false)[0].house, undefined);
+  assert.equal(t.gs.checkinDefaults(key, {})["66666666"].house, true);
+  const online = byes();
+  assert.equal(online.register({ house: "1", event: "monday-club-night-at-peak", date: NIGHTS[0] }).ok, true);
+  assert.ok(Number(rowsOf(online.sheets.Entries)[0].Amount) > 0);
+});
+
 // A four-round Swiss under way. Ann and Ben registered online; Cal and Dee on the desk, without an email.
 function classicRunning(store) {
   const key = "classic/2026-11-07";
@@ -2219,6 +2242,33 @@ for (const store of STORES) {
 }
 
 for (const store of STORES) {
+  test(`a late house player can fill in on selected nights or for the whole month (${store})`, () => {
+    const t = byes({}, store);
+    const event = "monday-club-night-at-peak";
+    const date = "2099-10";
+    const key = `${event}/${date}`;
+    const enter = (id, when, house) => t.register({ event, date: when, id, category: "Adult", house }, true);
+    assert.equal(enter("66666666", date).ok, true);
+    assert.equal(enter("77777777", date).ok, true);
+    assert.equal(t.gs.startTournament({ event, date, format: "swiss", rounds: "4", coin: "white" }).ok, true);
+    assert.equal(t.gs.saveRound({ event, date, number: "1", post: "yes", byes: "[]",
+      games: JSON.stringify([{ board: 1, white: "66666666", black: "77777777" }]) }).ok, true);
+
+    assert.equal(enter("33333333", NIGHTS[3], "1").settled, true);
+    assert.equal(enter("33333333", NIGHTS[2]).settled, false);
+    assert.equal(enter("44444444", date, "1").settled, true);
+    const player = (id) => t.gs.tournament(key, true).players.find((p) => p.id === id);
+    const mixed = player("33333333");
+    eq([mixed.nights, mixed.houseNights, mixed.house], [[3, 4], [4], undefined]);
+    assert.equal(player("44444444").house, true);
+    assert.ok(t.rows("Rounds").every((r) => r.White !== "33333333" && r.White !== "44444444"));
+
+    assert.equal(enter("33333333", date).ok, true);
+    const promoted = player("33333333");
+    eq([promoted.nights, promoted.houseNights, promoted.house], [undefined, undefined, undefined]);
+    assert.ok(t.gs.tournament(key, false).players.every((p) => !("house" in p) && !("houseNights" in p)));
+  });
+
   test(`Start writes a month's Round dates and gives new players the byes they asked for as rounds, as sync does later, but not in a quad (${store})`, () => {
     const t = byes({
       Entries: [["Registered", "Event", "Date", "US Chess ID", "Name", "Email", "Status", "Token", "Regular rating", "Byes"],
@@ -2279,7 +2329,7 @@ test("an Entries tab and a month's tournament from before byes get their columns
       [month, "1", "66666666", "Ann Ash", "1900", "", "", "", "", "", "CO"]],
   });
   eq(t.gs.entries("monday-club-night-at-peak/2099-10-05", false).map((e) => [e.name, "byes" in e]), [["Ann Ash", false]]);
-  eq(heading(t.sheets.Entries).slice(-5), ["Discount note", "Byes", "Zero-point byes", "Payment reference", "Payment review"]);
+  eq(heading(t.sheets.Entries).slice(-6), ["Discount note", "Byes", "Zero-point byes", "Payment reference", "Payment review", "House player"]);
   assert.equal(t.register({}).ok, true);
   assert.equal(t.register({ event: "open", date: "2026-11-21" }).ok, true);
   eq(rowsOf(t.sheets.Entries).map((r) => [r.Date, r.Email, r.Byes]), [["2099-10", "ann@example.com", ""], ["2026-11-07", "ann@example.com", ""],

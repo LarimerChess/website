@@ -89,6 +89,28 @@ test("accelerated round one pairs each rating group by halves and alternates col
   assert.deepEqual(Pairing.pairRound(small, { coin: "black", accelerated: true }), Pairing.pairRound(small, { coin: "black" }));
 });
 
+test("a house player takes their rating position and uses missed rounds only for grouping", () => {
+  const players = [2000, 1900, 1800, 1700, 1600, 1500, 1400, 1300].map((rating) => ({ id: String(rating), rating }));
+  const t = { players, rounds: [] };
+  const options = { house: ["1900"], accelerated: true, coin: "white" };
+  assert.deepEqual(asRatings(t, Pairing.pairRound(t, options).games),
+    [[2000, 1800], [1700, 1900], [1600, 1400], [1300, 1500]]);
+  // Two players on one point, including the house player for pairing purposes.
+  t.rounds = [0, 1].map((i) => ({ games: ["1600", "1700"].map((white, j) => ({
+    white, black: ["2000", "1500"][(j + i) % 2], result: "1-0",
+  })), byes: [
+    ...(i ? [{ id: "1900", kind: "unplayed", points: 0 }] : []),
+    { id: "1800", kind: "half", points: 0.5 },
+    { id: "1400", kind: "zero", points: 0 },
+    { id: "1300", kind: "zero", points: 0 },
+  ] }));
+  const result = Pairing.pairRound(t, options);
+  const housePlays1800 = (g) => [g.white, g.black].sort().join() === "1800,1900";
+  assert.ok(result.games.some(housePlays1800));
+  assert.ok(!Pairing.pairRound(t, { ...options, house: [] }).games.some(housePlays1800));
+  assert.equal(Pairing.standings(t).find((p) => p.id === "1900").score, 0);
+});
+
 test("acceleration is limited to the tournament's first round", () => {
   const players = [2000, 1900, 1800, 1700, 1600, 1500].map((rating) => ({ id: String(rating), rating, section: "Open" }));
   const t = { players, rounds: [], sections: [{ name: "Open" }] };

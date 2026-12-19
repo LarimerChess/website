@@ -90,7 +90,8 @@ function forEngine(t) {
     format: t.format, sections: t.sections || [],
     players: t.players.map((p) => ({ id: p.id, name: p.name, rating: p.rating, number: p.number, section: p.section || "", out: p.out,
       games: p.games, floor: p.floor, sweep: p.sweep, ...(p.byes ? { byes: p.byes } : {}),
-      ...(p.zeroByes ? { zeroByes: p.zeroByes } : {}), ...(p.nights ? { nights: p.nights } : {}) })),
+      ...(p.zeroByes ? { zeroByes: p.zeroByes } : {}), ...(p.nights ? { nights: p.nights } : {}),
+      house: p.house, houseNights: p.houseNights })),
     rounds: t.rounds.map((r) => ({ games: r.games, byes: r.byes, out: r.out })),
   };
 }
@@ -340,6 +341,9 @@ function renderCheckin(t, parts, next) {
       + (active.some((s) => s.extra) ? " In an extra games section, a player not here has the round unplayed." : "")
     : "Everyone starts as Present, or as the half-point or zero-point bye they asked for this round; change anyone who isn't here, or who asked and plays after all. Anyone else's round is unplayed, unless they asked for a half-point bye (22C) or a zero-point bye. A round can be reclassified later, under Standings."
       + (t.players.some((p) => p.nights) ? " A player who entered other nights of the month only starts as not here." : "");
+  if (t.players.some((p) => p.house || p.houseNights?.includes(next))) {
+    runCheckinHint.textContent += " House players start unavailable. Select Available if needed to include one in an odd field. For pairing only, each missed round counts as a draw.";
+  }
   // Sections are set until round 1 is posted (a player plays in one section), and a late entrant moved until their first game.
   const editable = !quad && next === 1;
   runSectionsEdit.hidden = !editable;
@@ -359,13 +363,14 @@ function renderCheckin(t, parts, next) {
     const rows = s.players.filter((p) => !withdrawnAt(p, next)).map((p) => {
       const byes = p.byes || [], zeros = p.zeroByes || [];
       const noShow = forfeited.has(p.id);
+      const house = p.house || p.houseNights?.includes(next);
       // A player who entered single nights of a month plays only those.
       const elsewhere = p.nights && !p.nights.includes(next);
       const row = document.createElement("tr");
       row.insertCell().textContent = p.number;
       row.insertCell().textContent = noShow ? `${p.name} (lost round ${own - 1} by forfeit: not here unless excused, 28P)`
         : elsewhere ? `${p.name} (${p.nights.length ? `entered for ${nightsInWords(p.nights.map((n) => t.roundDates[n - 1]))} only` : "not entered for this night"})`
-        : p.name;
+        : house ? `${p.name} (house player)` : p.name;
       row.insertCell().textContent = p.rating ?? "Unrated";
       row.insertCell().textContent = scores.get(p.id) ?? 0;
       // Each round stays on one line, as "2 (October 19)", in the narrow table on a phone.
@@ -383,14 +388,19 @@ function renderCheckin(t, parts, next) {
         row.insertCell().append(move);
       }
       const asked = !table && byes.includes(own);
-      const start = noShow || elsewhere ? "absent" : asked ? "half" : !table && zeros.includes(own) ? "zero" : "play";
+      const start = noShow || elsewhere || house ? "absent" : asked ? "half" : !table && zeros.includes(own) ? "zero" : "play";
       const select = document.createElement("select");
       select.dataset.id = p.id;
       select.dataset.section = s.key;
       select.dataset.start = start;
       select.className = "run-this-round";
       select.setAttribute("aria-label", `${p.name} this round${several ? ` in ${s.name}` : ""}`);
-      select.append(option("play", "Present", start === "play"),
+      if (house) {
+        select.append(option("absent", "Unavailable", true),
+          ...(table ? [] : [option("house", "Available if needed", false)]),
+          option("withdraw", "Withdraw from the tournament", false));
+        if (table) select.dataset.fixedHouse = "1";
+      } else select.append(option("play", "Present", start === "play"),
         option("absent", table ? "Not here: loses by forfeit" : "Not here: unplayed", start === "absent"),
         ...(table ? [] : [option("half", "Half-point bye", start === "half"), option("zero", "Zero-point bye (asked for)", start === "zero")]),
         option("withdraw", "Withdraw from the tournament", false));
@@ -1386,6 +1396,19 @@ document.querySelector(".run-sections-form").addEventListener("submit", async (e
 /** The check-in's choice for each player, after taking out those withdrawn from this round on. */
 async function checkIn(number) {
   const choicesMade = [...runAttendance.querySelectorAll(".run-this-round")].map((s) => [s.dataset.id, s.value, s.dataset.section]);
+  if (runAttendance.querySelector("[data-fixed-house]")) {
+    refuse("Move the house player to a Swiss section before pairing. A round robin has fixed opponents.", runStatus);
+    return null;
+  }
+  // Count only players actually playing, after byes and withdrawals. Use the same field for hand pairing.
+  const playingIds = new Set(choicesMade.filter(([, v]) => v === "play").map(([id]) => id));
+  for (const choice of choicesMade) {
+    const [id, value, section] = choice;
+    if (value !== "house") continue;
+    const count = choicesMade.filter(([, v, key]) => key === section && v === "play").length;
+    choice[1] = count % 2 && !playingIds.has(id) ? "play" : "absent";
+    if (choice[1] === "play") playingIds.add(id);
+  }
   const withdrawn = [...new Set(choicesMade.filter(([, v]) => v === "withdraw").map(([id]) => id))];
   if (withdrawn.length && !confirm(`Withdraw ${andList.format(withdrawn.map(nameOf))} from round ${number} on? They will not be paired. Cancel to keep the check-in open.`)) return null;
   const [event, date] = keyParts();
@@ -1417,6 +1440,7 @@ document.querySelector(".run-pair").addEventListener("click", async () => {
     halfByes: chose(s, "half"),
     zeroByes: chose(s, "zero"),
     absent: chose(s, "absent"),
+    house: s.players.filter((p) => p.house || p.houseNights?.includes(number)).map((p) => p.id),
     out: [...new Set([...withdrawn, ...current.players.filter((p) => withdrawnAt(p, number)).map((p) => p.id)])],
     coin: current.coin,
   }), workParts.map((s) => s.name));
