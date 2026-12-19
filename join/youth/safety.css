@@ -1,0 +1,21 @@
+.youth-safety {
+  --warning: #962b17;
+  background: #fff0df;
+  border: 2px solid var(--warning);
+  border-left-width: 8px;
+  border-radius: 6px;
+  padding: clamp(16px, 3vw, 24px);
+}
+.youth-safety h2 {
+  color: var(--warning);
+  font-size: clamp(26px, 4vw, 34px);
+  margin: 0;
+}
+.youth-safety p { margin: 12px 0 0; }
+.youth-safety strong { font-size: 1.12em; }
+@media (prefers-color-scheme: dark) {
+  .youth-safety {
+    --warning: #ffad89;
+    background: #362019;
+  }
+}
