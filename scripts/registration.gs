@@ -1553,7 +1553,14 @@ function doPost(e) {
       case "register": return json(register(p, true, td));
       case "registerHouse": return json(register({ ...p, house: "1" }, true, td));
       case "registrationMaintenance": return json(setRegistrationMaintenance_(p.enabled));
-      case "reminderStatus": return json(reminderStatus_());
+      case "reminderStatus": {
+        try {
+          return json(reminderStatus_());
+        } catch (err) {
+          return json({ enabled: PropertiesService.getScriptProperties().getProperty(TOURNAMENT_REMINDERS_ENABLED) === "true",
+            triggerError: String(err.message).replace(/https?:\S+|[\w-]{28,}/g, "[redacted]").slice(0, 200) });
+        }
+      }
       case "installDayBeforeReminders": {
         if (td || !p.password) return json({ error: "Registration administrator required." });
         const lock = lockTournaments();
@@ -3759,6 +3766,7 @@ function registrationAttendance_(sessions, rounds = null) {
 function registrationEmailLinks_(key, event, token, td) {
   return [
     event.page ? `Event details: ${SITE}${event.page}` : "",
+    "Registered someone else? Share the schedule with the player and confirm they can attend. Keep your private withdrawal link safe.",
     td ? "To change your entry, reply to this email."
       : `To change your entry, use ${entriesLink(key, event)} on the device you registered from, or reply to this email.`,
     `Can't come? Withdraw here: ${ScriptApp.getService().getUrl()}?withdraw=${encodeURIComponent(token)}`,
