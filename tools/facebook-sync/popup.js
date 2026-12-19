@@ -63,20 +63,27 @@ $('open-tab').onclick = () => task(async () => {
   else await chrome.runtime.openOptionsPage();
 });
 $('inspect').onclick = () => task(async () => {
-  await send('inspect');
-  $('status').textContent = 'Saved visible form controls locally. Open setup to review them.';
+  const result = await send('inspect');
+  $('status').textContent = result.calendar ? 'Saved this event list and its visible controls locally.'
+    : 'Saved visible form controls locally. Open setup to review them.';
 });
 await task(async () => {
   const { config, state, lastError, lastRun } = await send('status');
-  $('status').textContent = state?.pending ? 'A submission needs review. Open the sync tab, then use recovery in Setup.'
+  $('status').textContent = state?.pending ? 'Sync will check the interrupted submission when it resumes.'
     : lastError || (!config?.groupUrl ? 'Open setup to connect the club’s Facebook group.'
       : lastRun ? `Last successful sync: ${new Date(lastRun).toLocaleString()}` : 'Ready to preview the club calendar.');
 });
 if (syncRequested) {
   await task(async () => {
-    const { applied } = await syncNow(send, ({ applied, remaining }) => {
-      $('status').textContent = `Synced ${applied} change(s). ${remaining} remaining. Keep this tab open until syncing finishes.`;
+    $('status').textContent = 'Starting Facebook sync…';
+    await send('resume', { retryUnsubmitted: true });
+    const { applied } = await syncNow(send, ({ applied, remaining, reconciling }) => {
+      $('status').textContent = reconciling ? 'Checking Facebook for any interrupted events…'
+        : `Synced ${applied} change(s). ${remaining} remaining. Keep this tab open until syncing finishes.`;
     });
-    $('status').textContent = applied ? `Sync complete. ${applied} change(s) saved and verified.` : 'Already in sync. No changes needed.';
+    const { state } = await send('status');
+    const deferred = state?.deferred?.length || 0;
+    $('status').textContent = deferred ? `${applied} change(s) verified. Sync will check ${deferred} interrupted event(s) again next run.`
+      : applied ? `Sync complete. ${applied} change(s) saved and verified.` : 'Already in sync. No changes needed.';
   });
 }

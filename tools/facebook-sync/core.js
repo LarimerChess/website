@@ -60,7 +60,7 @@ export function validateState(state, groupUrl) {
 export function plan(feed, state, groupUrl, now = new Date(), daysAhead = 30) {
   validateFeed(feed, now);
   validateState(state, groupUrl);
-  if (state.pending) throw new Error('A Facebook submission needs review. Open its tab before retrying.');
+  if (state.pending) throw new Error(`A Facebook submission needs review for ${state.pending.data.title}. Open its sync tab to check that event.`);
   if (!Number.isInteger(daysAhead) || daysAhead < 1 || daysAhead > 90) throw new Error('Choose a horizon of 1 to 90 days.');
   const current = new Map(feed.events.map(row => [row.id, row]));
   for (const [id, receipt] of Object.entries(state.events)) {
@@ -70,6 +70,7 @@ export function plan(feed, state, groupUrl, now = new Date(), daysAhead = 30) {
   }
   const actions = [];
   for (const row of current.values()) {
+    if (state.deferred?.some(action => action.data.id === row.id)) continue;
     const previous = state.events[row.id];
     if (row.status === 'cancelled') {
       if (previous?.status === 'active' && new Date(previous.data.start) > now) {

@@ -22,6 +22,7 @@ test('one manual sync drains every pending batch and finishes without scheduling
   const result=await syncNow(async (command, options) => {
     commands.push(command);
     if(command==='preview') return {actions:Array.from({length:remaining},()=>({kind:'create'}))};
+    if(command==='reconcile') return {recovered:0};
     assert.equal(command,'apply');
     assert.deepEqual(options,{batch:true});
     const applied=Math.min(3,remaining);
@@ -29,12 +30,12 @@ test('one manual sync drains every pending batch and finishes without scheduling
     return {applied};
   }, update=>progress.push(update));
   assert.deepEqual(result,{applied:7});
-  assert.deepEqual(commands,['preview','apply','preview','apply','preview','apply','preview']);
-  assert.deepEqual(progress.at(-1),{applied:7,remaining:0});
+  assert.deepEqual(commands,['preview','apply','preview','apply','preview','apply','preview','reconcile']);
+  assert.deepEqual(progress.at(-1),{applied:7,remaining:0,reconciling:true});
 });
 
 test('manual sync leaves matched calendars alone and stops immediately after a failed batch', async () => {
-  assert.deepEqual(await syncNow(async command=>{assert.equal(command,'preview');return {actions:[]};}),{applied:0});
+  assert.deepEqual(await syncNow(async command=>command==='preview'?{actions:[]}:{recovered:0}),{applied:0});
   let calls=0;
   await assert.rejects(syncNow(async command=>{
     calls++;
@@ -43,6 +44,32 @@ test('manual sync leaves matched calendars alone and stops immediately after a f
   }),/Saved Facebook/);
   assert.equal(calls,2);
   await assert.rejects(syncNow(async command=>command==='preview'?{actions:[{}]}:{applied:0}),/no progress/);
+});
+
+test('manual sync reconnects after a lost response and keeps going past a deferred event', async () => {
+  let remaining = 3;
+  let resumed = false;
+  let writes = 0;
+  const commands = [];
+  const result = await syncNow(async command => {
+    commands.push(command);
+    if (command === 'preview') return { actions: Array.from({ length: remaining }) };
+    if (command === 'resume') {
+      resumed = true;
+      remaining--;
+      return { deferred: 1 };
+    }
+    if (command === 'reconcile') return { recovered: 1 };
+    writes++;
+    if (writes === 1) throw new Error('The message channel closed before a response was received.');
+    remaining--;
+    if (writes === 2) return { applied: 0, deferred: 1 };
+    return { applied: 1, deferred: 0 };
+  });
+  assert.equal(resumed, true);
+  assert.equal(writes, 3);
+  assert.equal(result.applied, 2);
+  assert.equal(commands.at(-1), 'reconcile');
 });
 
 test('fresh public feeds are accepted; stale, future, or incomplete feeds stop syncing', () => {
@@ -142,6 +169,151 @@ test('unverified results cannot clear the pending journal', async () => {
   assert.ok(previous.pending);
 });
 
+test('recovery repairs a mismatched end time on the existing event before clearing the journal', async t => {
+  const savedUrl = receipt().url;
+  const editUrl = 'https://www.facebook.com/events/edit/123456/';
+  const calendarUrl = 'https://www.facebook.com/events/calendar/';
+  const nextCalendarUrl = `${calendarUrl}?page=2`;
+  const otherEventUrl = 'https://www.facebook.com/events/999999/';
+  const createdUrl = 'https://www.facebook.com/events/123457/';
+  const createdEditUrl = 'https://www.facebook.com/events/edit/123457/';
+  const storage = { config: { groupUrl: group, ui: { ...facebookUI, verified: true } }, state: emptyState(group) };
+  storage.state.pending = { kind: 'create', data: formData(row()) };
+  const tabs = new Map();
+  let lastTab = 0;
+  let receive;
+  let loaded;
+  let mismatch = 'body';
+  const writes = [];
+  const inspected = [];
+  let calendarLinks = [otherEventUrl, savedUrl];
+  let listingStatus = 'end';
+  let feedRows = [];
+  let creates = 0;
+  const chrome = {
+    action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
+    alarms: { onAlarm: { addListener() {} } },
+    runtime: { id: 'extension', onMessage: { addListener: listener => { receive = listener; } }, onStartup: { addListener() {} } },
+    scripting: { executeScript: async () => {} },
+    storage: { local: { get: async () => structuredClone(storage), set: async values => Object.assign(storage, structuredClone(values)) } },
+    tabs: {
+      create: async options => {
+        assert.ok([otherEventUrl, savedUrl, calendarUrl, `${group}events/`].includes(options.url));
+        tabs.set(++lastTab, options.url);
+        return { id: lastTab };
+      },
+      get: async id => ({ url: tabs.get(id), status: 'complete', active: true }),
+      query: async () => [],
+      remove: async () => {},
+      onUpdated: { addListener: listener => { loaded = listener; }, removeListener() {} },
+      update: async (id, options) => { tabs.set(id, options.url); loaded(id, { status: 'complete' }); },
+      sendMessage: async (id, message) => {
+        const url = tabs.get(id);
+        if (message.command === 'calendar-links') {
+          assert.ok([calendarUrl, nextCalendarUrl, `${group}events/`].includes(url));
+          assert.ok(['', row().title].includes(message.title));
+          if (url === nextCalendarUrl) assert.equal(message.previousKey, calendarUrl);
+          const links = url === nextCalendarUrl ? calendarLinks.slice(1) : calendarLinks.slice(0, 1);
+          return { ok: true, value: { links, key: url, capture: { path: new URL(url).pathname, text: links.join(', ') } } };
+        }
+        if (message.command === 'calendar-next') {
+          const next = calendarLinks.length > 1 && url === calendarUrl;
+          if (next) tabs.set(id, nextCalendarUrl);
+          const value = { status: next ? 'moved' : listingStatus };
+          return { ok: true, value };
+        }
+        if (message.command === 'match-calendar-event') {
+          inspected.push(url);
+          return { ok: true, value: { matches: url === savedUrl } };
+        }
+        if (message.command === 'prepare') {
+          assert.equal(message.action.kind, 'create');
+          assert.equal(url, `${group}events/`);
+          return { ok: true, value: { prepared: true } };
+        }
+        if (message.command === 'submit' && message.action.kind === 'create') {
+          creates++;
+          tabs.set(id, createdUrl);
+          return { ok: true, value: { queued: true } };
+        }
+        if (message.command === 'verification-link' || message.command === 'update-link') {
+          assert.ok([savedUrl, createdUrl].includes(url));
+          if (message.command === 'update-link') {
+            assert.equal(message.action.kind, 'update');
+            assert.equal(message.action.adopt, undefined);
+            assert.equal(message.action.data.marker, row().marker);
+          }
+          return { ok: true, value: { url: url === savedUrl ? editUrl : createdEditUrl } };
+        }
+        assert.ok([editUrl, createdEditUrl].includes(url));
+        if (message.command === 'prepare-edit') {
+          assert.equal(message.action.kind, 'update');
+          assert.equal(message.action.data.endTime, '9:30 PM');
+          return { ok: true, value: { prepared: true } };
+        }
+        if (message.command === 'submit') {
+          assert.equal(message.action.kind, 'update');
+          assert.equal(message.selector, 'text=Save');
+          writes.push(message.action.url);
+          mismatch = null;
+          tabs.set(id, savedUrl);
+          throw new Error('The message channel closed before a response was received.');
+        }
+        assert.equal(message.command, 'verify-readback');
+        assert.deepEqual(message.fields, FORM_FIELDS);
+        return mismatch ? { ok: false, error: `Saved Facebook ${mismatch} differs from the calendar.` } : { ok: true, value: { verified: true } };
+      },
+    },
+  };
+  const fetch = async () => ({ ok: true, json: async () => ({ ...feed(feedRows), generatedAt: new Date().toISOString() }) });
+  for (const [name, value] of Object.entries({ chrome, fetch, navigator: { locks: { request: async (_, __, callback) => callback({}) } } })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => { if (original) Object.defineProperty(globalThis, name, original); else delete globalThis[name]; });
+  }
+  await import('../tools/facebook-sync/background.js');
+  const recover = (command = 'recover') => new Promise(resolve => receive({ command, url: savedUrl },
+    { id: 'extension', url: 'chrome-extension://extension/options.html' }, resolve));
+  assert.match((await recover()).error, /Saved Facebook body differs/);
+  assert.ok(storage.state.pending);
+  assert.deepEqual(writes, []);
+  mismatch = 'endTime';
+  assert.deepEqual((await recover('resume')).value, { deferred: 1 });
+  assert.deepEqual(inspected, []);
+  assert.equal((await recover('reconcile')).ok, true);
+  assert.deepEqual(inspected, [otherEventUrl, savedUrl]);
+  assert.deepEqual(storage.calendarCapture.map(view => view.result), ['moved', 'Found matching event']);
+  assert.deepEqual(writes, [savedUrl]);
+  assert.equal(storage.state.pending, null);
+  assert.equal(storage.state.events[row().id].url, savedUrl);
+  const unmatched = row({ id: 'unmatched', start: new Date(Date.now() + 86400000).toISOString(), end: new Date(Date.now() + 97200000).toISOString() });
+  const next = row({ id: 'next', start: '2026-11-30T18:30:00-07:00', end: '2026-11-30T21:30:00-07:00' });
+  storage.state.pending = { kind: 'create', data: formData(unmatched) };
+  calendarLinks = [];
+  feedRows = [unmatched];
+  listingStatus = 'incomplete';
+  assert.deepEqual((await recover('resume')).value, { deferred: 1 });
+  assert.deepEqual((await recover('reconcile')).value, { recovered: 0, deferred: 1 });
+  assert.equal(storage.state.pending, null);
+  assert.equal(storage.state.deferred[0].data.id, unmatched.id);
+  assert.equal(creates, 0);
+  assert.deepEqual(plan(feed([row(), unmatched, next]), storage.state, group, now).map(action => action.data.id), [next.id]);
+  listingStatus = 'end';
+  assert.deepEqual((await recover('reconcile')).value, { recovered: 1, deferred: 0 });
+  assert.equal(creates, 1);
+  assert.equal(storage.state.events[unmatched.id].url, createdUrl);
+
+  const beforeDiagnostics = structuredClone(storage.state);
+  calendarLinks = [otherEventUrl, createdUrl];
+  const diagnostic = (await recover('diagnose-event-lists')).value;
+  assert.deepEqual(diagnostic.listings.map(view => view.result), ['moved', 'end', 'end']);
+  assert.deepEqual(diagnostic.receipts, [{ title: unmatched.title, start: unmatched.start, url: createdUrl, seenInListings: true }]);
+  assert.deepEqual(storage.eventListDiagnostics, diagnostic);
+  assert.deepEqual(storage.state, beforeDiagnostics);
+  assert.equal(creates, 1);
+  assert.deepEqual(writes, [savedUrl]);
+});
+
 test('browser recipes require every form field and a separate saved-value verification', () => {
   validateRecipes(facebookUI);
   assert.equal(facebookUI.verified, false);
@@ -211,6 +383,45 @@ test('date widgets receive their input render before blur commits the saved valu
     action:{kind:'create',data:{startDate:'Nov 22, 2026'}}},{id:'extension'},resolve));
   assert.equal(rejected.ok,false);
   assert.match(rejected.error,/rejected startDate/);
+});
+
+test('event paging prefers the full Going list and recognizes the captured paging controls', async () => {
+  const clicked = [];
+  const visible = { getClientRects: () => [1] };
+  const button = (name, inCard, label = 'See more') => ({ ...visible, innerText: label, getAttribute: () => null,
+    closest: () => inCard, scrollIntoView() {}, click: () => clicked.push(name) });
+  let controls = [button('event-description', true), button('next-set', false)];
+  let headings = [];
+  const link = { ...visible, href: 'https://www.facebook.com/events/123456/', compareDocumentPosition: () => 4 };
+  const root = { querySelectorAll: selector => selector.startsWith('h1') ? headings : controls };
+  let receive;
+  const context = {
+    URL, Date, Node: { DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_PRECEDING: 2 }, setTimeout: callback => callback(),
+    Intl: { DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: 'America/Denver' }) }) },
+    location: { origin: 'https://www.facebook.com', pathname: '/events/calendar/' },
+    getComputedStyle: () => ({ visibility: 'visible' }),
+    document: { querySelector: () => root, querySelectorAll: selector => ({ '#account': [visible], 'a[href]': [link] })[selector] || [] },
+    chrome: { runtime: { id: 'extension', onMessage: { addListener: listener => { receive = listener; } } } },
+  };
+  for (const script of ['selectors.js', 'content.js']) {
+    runInNewContext(await readFile(new URL(`../tools/facebook-sync/${script}`, import.meta.url), 'utf8'), context);
+  }
+  const advance = calendarView => new Promise(resolve => receive({ command: 'calendar-next', scope: 'lccc-event-sync',
+    calendarView, targetMonth: '2027-01', ui: { authenticatedSelector: '#account' } }, { id: 'extension' }, resolve));
+  assert.equal((await advance(true)).value.status, 'moved');
+  controls = [button('calendar-next', false, 'Next Events')];
+  assert.equal((await advance(true)).value.status, 'moved');
+  controls.push({ ...button('going-see-all', false, 'See all'), href: 'https://www.facebook.com/events/going/' });
+  assert.equal((await advance(true)).value.status, 'moved');
+  const upcoming = button('group-upcoming', false, 'See more group events');
+  const past = button('group-past', false, 'See more group events');
+  controls = [past, upcoming];
+  headings = [
+    { ...visible, innerText: 'Upcoming events', compareDocumentPosition: () => 4 },
+    { ...visible, innerText: 'Past events', compareDocumentPosition: control => control === past ? 4 : 2 },
+  ];
+  assert.equal((await advance(false)).value.status, 'moved');
+  assert.deepEqual(clicked, ['next-set', 'calendar-next', 'going-see-all', 'group-upcoming']);
 });
 
 test('extension permissions do not include cookies, passwords, remote code, or broad web access', async () => {

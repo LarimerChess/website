@@ -30,6 +30,12 @@
     <button type="button" id="recover">Verify the saved event</button>
     <label class="check"><input id="not-submitted" type="checkbox">I checked Facebook; the pending change was never submitted.</label>
     <button type="button" id="clear">Discard the unsubmitted attempt</button>
+    <p id="recovery-status" role="status"></p>
+  </section>
+  <section><h2>Facebook event-list diagnostics</h2>
+    <p>Walk the event lists and download a report with the rendered controls, paging results, and receipt matches. This does not publish or edit events.</p>
+    <button type="button" id="diagnose-event-lists">Run and download diagnostics</button>
+    <p id="diagnostic-status" role="status"></p>
   </section>
   <section><h2>Local sync receipts</h2><p>Keep a copy before removing this extension or changing browser profiles. These receipts prevent duplicate events.</p><button type="button" id="backup">Download receipts</button></section>
   <footer>Google Calendar → GitHub Actions → this browser → Facebook</footer>
