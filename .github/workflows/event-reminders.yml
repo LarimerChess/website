@@ -1,0 +1,46 @@
+name: Event reminders
+on:
+  schedule:
+    - cron: "17 15,16 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: event-reminders
+  cancel-in-progress: false
+
+jobs:
+  reminders:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check tomorrow's entries and send only on the scheduled run
+        env:
+          JOB_KEY: ${{ secrets.LCCC_REMINDER_JOB_KEY }}
+          SEND: ${{ github.event_name == 'schedule' && vars.LCCC_EVENT_REMINDERS == 'enabled' }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, pathlib, re, urllib.parse, urllib.request, zoneinfo
+          now = datetime.datetime.now(zoneinfo.ZoneInfo("America/Denver"))
+          send = os.environ["SEND"] == "true"
+          if send and now.hour < 9:
+              print("Waiting for the 9 a.m. Mountain run.")
+              raise SystemExit
+          endpoint = re.search(r'^const ENDPOINT = "(https://script\.google\.com/macros/s/[\w-]+/exec)";',
+                               pathlib.Path("register.js").read_text(), re.M)[1]
+          payload = urllib.parse.urlencode(dict(action="dayBeforeReminders", jobKey=os.environ["JOB_KEY"],
+              day=now.date().isoformat(), mode="send" if send else "preview")).encode()
+          with urllib.request.urlopen(endpoint, data=payload, timeout=360) as response:
+              result = json.load(response)
+          if result.get("preview") is not (not send):
+              raise SystemExit("Registration service did not confirm the requested reminder mode.")
+          for field in ("eligible", "sent", "failed", "deferred"):
+              print(field, int(result[field]))
+          if result["failed"] or result["deferred"]:
+              raise SystemExit("Check reminder delivery in the registration service.")
+          PY

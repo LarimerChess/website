@@ -1507,6 +1507,7 @@ function doPost(e) {
     if (p.action === "quoteCardPayment") return json(quoteCardPayment(p));
     if (p.action === "confirmCardPayment") return json(confirmCardPayment(p));
     if (p.action === "paymentLink") return json(stripePaymentLink(p));
+    if (p.action === "dayBeforeReminders") return json(reminderJob_(p));
     if (p.action === "stripeSync") return json(stripeSync(p));
     if (ASSISTANCE_ACTIONS.includes(p.action)) return json(assistanceAction_(p));
     if (!p.action) return json(register(p, false));
@@ -1553,27 +1554,6 @@ function doPost(e) {
       case "register": return json(register(p, true, td));
       case "registerHouse": return json(register({ ...p, house: "1" }, true, td));
       case "registrationMaintenance": return json(setRegistrationMaintenance_(p.enabled));
-      case "reminderStatus": {
-        try {
-          return json(reminderStatus_());
-        } catch (err) {
-          return json({ enabled: PropertiesService.getScriptProperties().getProperty(TOURNAMENT_REMINDERS_ENABLED) === "true",
-            triggerError: String(err.message).replace(/https?:\S+|[\w-]{28,}/g, "[redacted]").slice(0, 200) });
-        }
-      }
-      case "installDayBeforeReminders": {
-        if (td || !p.password) return json({ error: "Registration administrator required." });
-        const lock = lockTournaments();
-        try {
-          installTournamentReminderTrigger();
-          if (reminderStatus_().triggers === 1) {
-            PropertiesService.getScriptProperties().setProperty(TOURNAMENT_REMINDERS_ENABLED, "true");
-          }
-          return json(reminderStatus_());
-        } finally {
-          lock.releaseLock();
-        }
-      }
       case "entries": return json({ entries: entries(`${p.event}/${p.date}`, true) });
       case "paymentManagement": return json(paymentManagement_(p));
       case "remove": return json({ message: withdraw(p.token) });
@@ -3639,7 +3619,8 @@ function register(p, td, signedIn) {
   let byes = [];
   let zeros = [];
   try {
-    const { sheet, col, rows } = readEntries_();
+    const { sheet, col, rows, legacyHousePlayer } = readEntries_();
+    if (house && legacyHousePlayer) return { error: "House players need the House player column in the registration database." };
     const mine = rows.filter((r) => r[col.Event] === p.event && r[col["US Chess ID"]] === id && active(r[col.Status]));
     if (mine.some((r) => r[col.Date] === p.date)) return { error: `${name} is already registered for ${event.label}.` };
     const month = mine.find((r) => r[col.Date] === p.date.slice(0, 7) && event.kind === "night");
@@ -3775,29 +3756,22 @@ function registrationEmailLinks_(key, event, token, td) {
   ];
 }
 
-const TOURNAMENT_REMINDERS_ENABLED = "LCCC_TOURNAMENT_REMINDERS_ENABLED";
 const TOURNAMENT_REMINDER_PREFIX = "tournamentReminder:";
 
-function reminderStatus_() {
-  return {
-    enabled: PropertiesService.getScriptProperties().getProperty(TOURNAMENT_REMINDERS_ENABLED) === "true",
-    triggers: ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === "sendTournamentReminders").length,
-  };
-}
-
-/** Install once from the Apps Script editor as the registration owner. */
-function installTournamentReminderTrigger() {
-  const handler = "sendTournamentReminders";
-  if (!ScriptApp.getProjectTriggers().some(trigger => trigger.getHandlerFunction() === handler)) {
-    ScriptApp.newTrigger(handler).timeBased().atHour(9).everyDays(1).inTimezone(TZ).create();
-  }
-}
-
-function sendTournamentReminders() {
-  const props = PropertiesService.getScriptProperties();
-  const result = { sent: 0, failed: 0, deferred: 0 };
-  if (props.getProperty(TOURNAMENT_REMINDERS_ENABLED) !== "true") return result;
+// SHA-256 fingerprint of the dedicated job key. The key itself lives in GitHub Actions.
+function reminderJob_(p) {
+  const key = String(p.jobKey || "");
+  if (!/^[A-Za-z0-9_-]{64}$/.test(key) ||
+      Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, key)).replace(/=+$/, "") !==
+        "XIQVPFLEHIHtIYjtbgbxrDus1A8jMef7NDDecmwEfoo") return { error: "Invalid reminder job key." };
   const today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+  if (p.day !== today) return { error: "Reminder date mismatch." };
+  return sendTournamentReminders_(p.mode !== "send", today);
+}
+
+function sendTournamentReminders_(preview, today) {
+  const props = PropertiesService.getScriptProperties();
+  const result = { sent: 0, failed: 0, deferred: 0, eligible: 0, preview };
   const tomorrow = assistanceEligibleOn_(today, 1);
   const events = clubEvents(true);
   const scheduled = Object.entries(events).filter(([, event]) =>
@@ -3807,13 +3781,13 @@ function sendTournamentReminders() {
   const lock = lockTournaments();
   try {
     const claimed = props.getProperties();
-    for (const marker of Object.keys(claimed)) {
+    if (!preview) for (const marker of Object.keys(claimed)) {
       if (marker.startsWith(TOURNAMENT_REMINDER_PREFIX)
         && marker.slice(TOURNAMENT_REMINDER_PREFIX.length, TOURNAMENT_REMINDER_PREFIX.length + 10) < today) {
         props.deleteProperty(marker);
       }
     }
-    if (!scheduled.length) return result;
+    if (!scheduled.length && !preview) return result;
     const { col, rows } = readEntries_();
     let quota = MailApp.getRemainingDailyQuota();
     for (const [key, event] of scheduled) {
@@ -3837,6 +3811,8 @@ function sendTournamentReminders() {
         const digest = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, `${key}:${id}`));
         const marker = `${TOURNAMENT_REMINDER_PREFIX}${tomorrow}:${digest}`;
         if (claimed[marker]) continue;
+        result.eligible++;
+        if (preview) continue;
         if (quota <= 0) {
           result.deferred++;
           continue;
@@ -3886,12 +3862,15 @@ function registrationTable_(key, required) {
   const data = paymentReadTables_ ? paymentReadTables_[key] : firebase_("get", path);
   if (!data?.headings) throw new Error("Registration database table missing");
   const headings = JSON.parse(data.headings);
+  // Older Firebase imports predate house players. Expose a blank column without changing their stored layout.
+  const legacyHousePlayer = key === "entries" && !headings.includes("House player");
+  if (legacyHousePlayer) headings.push("House player");
   if (required.some(heading => !headings.includes(heading))) throw new Error("Registration database headings missing");
   const col = Object.fromEntries(headings.map((heading, index) => [heading, index]));
   const stored = Object.entries(data.rows || {}).sort(([a], [b]) => Number(a.slice(1)) - Number(b.slice(1)));
   const rows = stored.map(([id, row], i) => {
     if (id !== `r${i + 2}`) throw new Error("Registration database row number missing");
-    return headings.map((_, index) => row[`c${index + 1}`] ?? "");
+    return headings.map((heading, index) => legacyHousePlayer && heading === "House player" ? "" : row[`c${index + 1}`] ?? "");
   });
   let lastRow = rows.length + 1;
   const lookupFields = paymentLookupFields_(key);
@@ -3924,12 +3903,19 @@ function registrationTable_(key, required) {
         setNumberFormat: () => range,
         setValues([values]) {
           if (row !== lastRow + 1 || column !== 1) throw new Error("Expected to append a registration row");
-          const id = `r${row}`, saved = registrationRow_(values);
+          if (legacyHousePlayer && values[headings.length - 1]) {
+            throw new Error("Firebase Entries requires a House player heading to save house players");
+          }
+          const id = `r${row}`, saved = registrationRow_(legacyHousePlayer ? values.slice(0, headings.length - 1) : values);
           write(id, null, saved, id, saved, true);
           stored.push([id, saved]);
           lastRow = row;
         },
         setValue(value) {
+          if (legacyHousePlayer && column === headings.length) {
+            if (value) throw new Error("Firebase Entries requires a House player heading to save house players");
+            return;
+          }
           const [id, before] = stored[row - 2];
           const field = `c${column}`, saved = String(value);
           const after = { ...before, [field]: saved };
@@ -3940,7 +3926,7 @@ function registrationTable_(key, required) {
       return range;
     },
   };
-  return { sheet, col, rows };
+  return { sheet, col, rows, legacyHousePlayer };
 }
 
 /** Adds to what's known about a player, and forgets anyone not checked in a year, whom both

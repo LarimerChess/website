@@ -234,6 +234,32 @@ function seedRegistration({ db, props, sheets }, indexed = true) {
   }
 }
 
+test("legacy Firebase entries support history and ordinary writes without a House player heading", () => {
+  const fixture = load({
+    Entries: [["Name", "US Chess ID"], ["Ada", "11111111"]],
+  }, {}, "firebase");
+  const { gs, db } = fixture;
+  seedRegistration(fixture);
+  const table = db.root.registrationData.tables.entries;
+  const headings = JSON.parse(table.headings);
+  assert.equal(headings.pop(), "House player");
+  table.headings = JSON.stringify(headings);
+  const houseField = `c${headings.length + 1}`;
+  delete table.rows.r2[houseField];
+
+  assert.equal(gs.history("Ada")[0].id, "11111111");
+  const { sheet, col, rows, legacyHousePlayer } = gs.readEntries_();
+  assert.equal(legacyHousePlayer, true);
+  assert.equal(rows[0][col["House player"]], "");
+  gs.appendText(sheet, col, { Name: "Grace" });
+  assert.equal(db.root.registrationData.tables.entries.rows.r3[`c${col.Name + 1}`], "Grace");
+  assert.throws(() => gs.appendText(sheet, col, { Name: "House", "House player": "yes" }), /requires a House player heading/);
+  assert.throws(() => sheet.getRange(2, col["House player"] + 1).setValue("yes"), /requires a House player heading/);
+  assert.equal(db.root.registrationData.tables.entries.headings, JSON.stringify(headings));
+  assert.equal(db.root.registrationData.tables.entries.rows.r3[houseField], undefined);
+  assert.equal(db.root.registrationData.tables.entries.rows.r4, undefined);
+});
+
 test("registration cutover migrates the history and Pay reads new desk payments from Firebase", () => {
   const { gs, db, props, sheets } = load({
     Entries: [["Name", "US Chess ID", "Amount", "Rating fee", "Event", "Date", "Token", "Status"],
@@ -1604,22 +1630,19 @@ for (const store of STORES) {
   });
 }
 
-test("registration reminder setup is authenticated and idempotent", () => {
+test("the reminder job rejects unrelated credentials and stale requests and defaults to preview", () => {
   const { gs } = load({});
-  const triggers = [];
-  gs.ScriptApp.getProjectTriggers = () => triggers;
-  gs.ScriptApp.newTrigger = handler => ({
-    timeBased() { return this; },
-    atHour(hour) { assert.equal(hour, 9); return this; },
-    everyDays(days) { assert.equal(days, 1); return this; },
-    inTimezone(zone) { assert.equal(zone, "America/Denver"); return this; },
-    create() { triggers.push({ getHandlerFunction: () => handler }); },
-  });
-  const post = (action, password) => gs.doPost({ parameter: { action, password } });
-  assert.ok(post("installDayBeforeReminders", "").login);
-  eq(post("reminderStatus", "sheet"), { enabled: false, triggers: 0 });
-  eq(post("installDayBeforeReminders", "sheet"), { enabled: true, triggers: 1 });
-  eq(post("installDayBeforeReminders", "sheet"), { enabled: true, triggers: 1 });
+  const post = fields => gs.doPost({ parameter: { action: "dayBeforeReminders", ...fields } });
+  assert.ok(post({ password: "sheet" }).error);
+  const jobKey = "a".repeat(64);
+  assert.ok(post({ jobKey }).error);
+  gs.Utilities.base64EncodeWebSafe = () => "XIQVPFLEHIHtIYjtbgbxrDus1A8jMef7NDDecmwEfoo=";
+  gs.Utilities.formatDate = () => "2026-12-20";
+  gs.sendTournamentReminders_ = (preview, day) => ({ preview, day });
+  assert.ok(post({ jobKey, day: "2026-12-19" }).error);
+  const day = "2026-12-20";
+  eq(post({ jobKey, day }), { preview: true, day });
+  eq(post({ jobKey, day, mode: "send" }), { preview: false, day });
 });
 
 test("day-before reminders only contact eligible entries and reserve each delivery once", () => {
@@ -1658,13 +1681,12 @@ test("day-before reminders only contact eligible entries and reserve each delive
     attempted.push(message);
     if (message.to === "player6@example.com") throw new Error("uncertain delivery");
   } };
-  eq(gs.sendTournamentReminders(), { sent: 0, failed: 0, deferred: 0 });
-  assert.equal(calendarReads, 0);
-  props.setProperty("LCCC_TOURNAMENT_REMINDERS_ENABLED", "true");
+  eq(gs.sendTournamentReminders_(true, today), { sent: 0, failed: 0, deferred: 0, eligible: 3, preview: true });
+  assert.equal(attempted.length, 0);
   props.setProperty("tournamentReminder:2026-10-30:old", "attempted");
-  eq(gs.sendTournamentReminders(), { sent: 2, failed: 1, deferred: 0 });
-  eq(gs.sendTournamentReminders(), { sent: 0, failed: 0, deferred: 0 });
-  assert.equal(calendarReads, 2);
+  eq(gs.sendTournamentReminders_(false, today), { eligible: 3, preview: false, sent: 2, failed: 1, deferred: 0 });
+  eq(gs.sendTournamentReminders_(false, today), { eligible: 0, preview: false, sent: 0, failed: 0, deferred: 0 });
+  assert.equal(calendarReads, 3);
   assert.equal(props.getProperty("tournamentReminder:2026-10-30:old"), null);
   eq(attempted.map(message => message.to), ["player1@example.com", "player6@example.com", "player9@example.com"]);
   assert.match(attempted[0].body, /6:00 PM MST · Chess Hall/);
