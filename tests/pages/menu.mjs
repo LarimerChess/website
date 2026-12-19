@@ -13,8 +13,8 @@ await tabs(pages, async (layout, path) => {
       desk: Boolean(document.querySelector(".td-nav a[aria-current=page]")), footer: Boolean(document.querySelector('footer a[href="/minutes/"]')),
       menu: [...document.querySelectorAll(".site-nav li")].map((li) => li.textContent).join(", ") };
   });
-  const desk = path === "/td/";
-  const expected = desk ? "TD desk, Accounting" : "Events, Entries, Pairings, Standings, Results, Scholastic, Join";
+  const desk = path.startsWith("/td/");
+  const expected = desk ? "TD desk, Accounting, Resources, Scoresheet (PDF)" : "Events, Entries, Pairings, Standings, Results, Scholastic, Join";
   if (wide.lines !== 1 || !(desk ? wide.desk : wide.besideBrand) || !wide.footer || wide.menu !== expected) {
     fail(`menu at 1100px on ${path}: ${JSON.stringify(wide)}`);
   }

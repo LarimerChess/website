@@ -739,6 +739,8 @@ section.td-table td { white-space: nowrap; }
   .pay-entries th, .pay-entries td { padding: 8px 4px; }
 }
 </style>
+  <link rel="stylesheet" href="lessons.css">
+  <script defer src="lessons.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
@@ -775,7 +777,49 @@ section.td-table td { white-space: nowrap; }
       <h2>Before you go</h2>
       <p>For LCCC rated games, <a href="https://new.uschess.org/join-us-chess">join or renew US Chess</a> and have your member ID handy for registration. If you’ve played rated chess before, use your existing ID. You can look up your ID and membership expiration through the <a href="https://ratings.uschess.org/">US Chess ratings site</a>.</p>
       <p>Bring a pen or pencil. Check your event’s equipment instructions and bring a set, board, and clock if requested and available. If you need equipment or a scorekeeping accommodation, contact the tournament director before the event.</p>
-      <p>Practice setting your clock to the listed time control. <strong>G/60 +30</strong> starts each player with 60 minutes and adds 30 seconds after each move. With <strong>d5</strong>, five seconds pass before your main time starts running on each turn. After moving, press the clock with the same hand you used to move.</p>
+    </section>
+
+    <section aria-labelledby="clock">
+      <h2 id="clock">Use a chess clock</h2>
+      <p>A physical chess clock has two displays and a button for each player. Before the round, check the time on both sides. Ask the director for help setting the clock if you need it.</p>
+      <ol>
+        <li>When the director starts the round, Black presses the button on Black’s side to start White’s time.</li>
+        <li>Make your move and release the piece. With the same hand, press your button once. Your time stops and your opponent’s starts.</li>
+        <li>Write down your move. When your opponent replies, record their move too.</li>
+      </ol>
+      <p>Check the event’s time control. <strong>G/60 +30</strong> gives each player 60 minutes and adds 30 seconds after each move. With a <strong>d5</strong> delay, five seconds pass before your main time starts running each turn.</p>
+      <div class="lesson">
+        <button class="button" type="button" hidden>Load clock video from YouTube</button>
+        <template>
+          <iframe title="How to Use a Chess Clock" src="https://www.youtube-nocookie.com/embed/5nTkIEmJE2o" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+        </template>
+        <p><a href="https://www.youtube.com/watch?v=5nTkIEmJE2o">How to Use a Chess Clock</a> by Silver Knights Chess Academy on YouTube</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="scoresheet">
+      <h2 id="scoresheet">Keep score on paper</h2>
+      <p><a class="button" href="/chess-scoresheet.pdf" download>Download the chess scoresheet (PDF)</a></p>
+      <p>For a practice game, print page 1 on US Letter paper in landscape orientation. Cut down the center to give each player a 60-move scoresheet. For longer games, print both pages double-sided and flip on the short edge.</p>
+      <p>Keeping score means writing down the moves so you can replay the game. Each player keeps a separate scoresheet. Write both names at the top. Use one numbered row for White’s move and Black’s reply, even when you play Black.</p>
+      <p>Find a square by its column letter (a–h) and row number (1–8). A pawn move takes just the destination square. For other pieces, put the piece letter first. Use <strong>K</strong> for king, <strong>Q</strong> for queen, <strong>R</strong> for rook, <strong>B</strong> for bishop and <strong>N</strong> for knight.</p>
+      <table class="scoresheet">
+        <caption>Practice the first two moves</caption>
+        <thead><tr><th scope="col">Move</th><th scope="col">White</th><th scope="col">Black</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">1</th><td>e4</td><td>e5</td></tr>
+          <tr><th scope="row">2</th><td>Nf3</td><td>Nc6</td></tr>
+        </tbody>
+      </table>
+      <p>Set up a board. White moves the pawn from e2 to e4 and Black replies from e7 to e5. Next, White moves the knight from g1 to f3 and Black moves the knight from b8 to c6. Press the clock after each move and fill in the sheet as you go. Then reset the board and see if you can replay the game from your notes.</p>
+      <p>Use <code>x</code> for a capture, <code>+</code> for check and <code>#</code> for checkmate. Write <code>O-O</code> for kingside castling and <code>O-O-O</code> for queenside castling.</p>
+      <div class="lesson">
+        <button class="button" type="button" hidden>Load notation video from YouTube</button>
+        <template>
+          <iframe title="How to Record Chess Moves" src="https://www.youtube-nocookie.com/embed/gr4l9mK-0WI" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+        </template>
+        <p><a href="https://www.youtube.com/watch?v=gr4l9mK-0WI">How to Record Chess Moves</a> by KeSetoKaiba on YouTube. Skip to <a href="https://www.youtube.com/watch?v=gr4l9mK-0WI&amp;t=1034s">17:14 for the scoresheet and game result</a>.</p>
+      </div>
     </section>
 
     <section>
@@ -788,7 +832,7 @@ section.td-table td { white-space: nowrap; }
       <h2>During the game</h2>
       <ul>
         <li><strong>Touch-move.</strong> If you deliberately touch one of your pieces on your turn, move it if you can legally do so. If you deliberately touch an opponent’s piece, capture it if you legally can. Say “adjust” before touching a piece you only want to straighten.</li>
-        <li><strong>Notation.</strong> In regular-rated games, expect to write down both players’ moves after they’re played. In algebraic notation, <code>e4</code> is a pawn move to e4 and <code>Nf3</code> is a knight move to f3. Ask the director about scorekeeping requirements for your time control.</li>
+        <li><strong>Notation.</strong> In regular-rated games, expect to <a href="#scoresheet">record both players’ moves</a> after they’re played. Ask the director about scorekeeping requirements for your time control.</li>
         <li><strong>Playing room.</strong> Keep devices off and put away, stay quiet, and play without outside advice. If you need a ruling, pause the clock and call the tournament director. Leave the position as it is.</li>
       </ul>
     </section>

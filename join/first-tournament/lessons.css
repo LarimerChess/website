@@ -1,0 +1,12 @@
+.scoresheet {
+  width: min(100%, 24rem);
+  border-collapse: collapse;
+  background: var(--card);
+}
+.scoresheet caption { text-align: left; padding-bottom: 8px; font-weight: 600; }
+.scoresheet th, .scoresheet td { padding: 6px 12px; border: 1px solid var(--muted); text-align: center; }
+.scoresheet td { font-family: monospace; }
+.lesson .button { font-size: inherit; border: 0; cursor: pointer; }
+.lesson .button[hidden] { display: none; }
+.lesson iframe { display: block; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; border: 0; }
+.lesson p { font-size: 0.94em; margin: 8px 0 0; }

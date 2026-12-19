@@ -19,7 +19,7 @@ export const resultsPages = [...sitemap.matchAll(/<loc>https:\/\/larimerchess\.o
 export const archivedPages = [...sitemap.matchAll(/<loc>https:\/\/larimerchess\.org(\/events\/[^<]+\/)<\/loc>/g)]
   .map((m) => m[1]).filter((path) => !seriesPages.includes(path));
 export const pages = ["/", "/join/", "/join/adults/", "/join/youth/", "/join/first-tournament/", "/events/", "/scholastic/", "/minutes/", "/minutes/2026-09-24.html", "/minutes/2026-10-19.html", "/privacy/", "/td/", "/entries/", "/pairings/", "/standings/", "/pay/",
-  ...seriesPages, ...archivedPages, ...resultsPages];
+  "/td/resources/", ...seriesPages, ...archivedPages, ...resultsPages];
 export const failures = [];
 export const fail = (message) => { failures.push(message); console.log(`FAIL ${message}`); };
 export const pass = (message) => console.log(`ok   ${message}`);
