@@ -120,6 +120,8 @@ a { color: var(--accent); }
 }
 
 section { padding: 40px 0; border-bottom: 1px solid var(--line); }
+.cards.join-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.join-cards p + p:not(:empty) { margin-top: 8px; }
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -310,6 +312,14 @@ html { scroll-padding-top: var(--nav-height, 80px); }
 .site-nav ul { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; padding: 0; list-style: none; font-size: 15px; font-weight: 600; }
 .site-nav a:hover, .site-nav a[aria-current] { color: var(--accent); }
 .site-nav ul a[aria-current] { text-decoration: underline; text-underline-offset: 6px; }
+.site-nav ul a[href="/join/"] {
+  background: var(--accent);
+  color: var(--bg);
+  border-radius: 5px;
+  padding: 3px 8px;
+  text-underline-offset: 3px;
+}
+.site-nav ul a[href="/join/"]:hover { text-decoration: underline; }
 .site-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
 main > h1:first-child { margin-top: 32px; }
 .visually-hidden {
@@ -744,7 +754,7 @@ section.td-table td { white-space: nowrap; }
         <li><a href="/standings/">Standings</a></li>
         <li><a href="/results/">Results</a></li>
         <li><a href="/scholastic/">Scholastic</a></li>
-        <li><a href="/#join">Join</a></li>
+        <li><a href="/join/">Join</a></li>
       </ul>
     </div>
   </nav>
@@ -825,11 +835,12 @@ section.td-table td { white-space: nowrap; }
         <li>A reduced rate for players under 18</li>
         <li>Club dues, if any, are still to be decided</li>
       </ul>
-      <p>Everyone is welcome. You don't need to belong to the organizations whose buildings we use. All club events are US Chess events, so you do need a current <a href="https://new.uschess.org/join-us-chess#:~:text=Individual%20Membership%20Options" target="_blank" rel="noopener">US Chess membership<span class="visually-hidden"> (opens in a new tab)</span></a> to play.</p>
+      <p>Everyone is welcome. You don't need to belong to the organizations whose buildings we use. Chess for Beginners is free. Rated games require a current <a href="https://new.uschess.org/join-us-chess#:~:text=Individual%20Membership%20Options" target="_blank" rel="noopener">US Chess membership<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
     </section>
 
     <section id="join">
-      <h2>Join</h2>
+      <h2>New to the club?</h2>
+      <p><a class="button" href="/join/">Find your first event</a></p>
       <p>Want to play or volunteer? Email <a href="mailto:president@larimerchess.org">president@larimerchess.org</a>, call <a href="tel:+19702867339">(970)&nbsp;286&#8209;7339</a>, or <a href="sms:+19702867339">send a text</a>.</p>
     </section>
     <section id="board">

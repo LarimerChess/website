@@ -64,7 +64,7 @@ ROUND_TIME = re.compile(r"^\s*[•*-]\s+Round (\d+): (\d{1,2}:\d\d [AP]M)", re.M
 LINK = re.compile(r"https?://[^\s<>\"]*[^\s<>\".,;:!?)]|[\w.+-]+@[\w-]+\.[\w.-]*\w")
 STREET_ABBREVIATIONS = {"St", "Ave", "Rd", "Dr", "Blvd", "Ln", "Ct", "Pl", "Pkwy"}
 NAV = [("/events/", "Events"), ("/entries/", "Entries"), ("/pairings/", "Pairings"), ("/standings/", "Standings"),
-       ("/results/", "Results"), ("/scholastic/", "Scholastic"), ("/#join", "Join")]
+       ("/results/", "Results"), ("/scholastic/", "Scholastic"), ("/join/", "Join")]
 
 
 def time_text(t):
@@ -442,6 +442,8 @@ def series_page(events, prices):
                  '<span class="visually-hidden"> (opens in a new tab)</span></a></address>')
     else:
         where = f"<p>{escaped(e['location'])}</p>"
+    guide = ('<p><a href="/join/first-tournament/">What to expect at your first tournament</a></p>'
+             if rated else "")
     register = f"{register_html(events, prices)}\n\n    " if rated else ""
     results = results_pages(e["page"].removeprefix("/"))
     past = "".join(f'\n        <li><a href="/{path}">{escaped(day)}</a></li>' for path, day in results)
@@ -458,7 +460,7 @@ def series_page(events, prices):
 
     <section id="details">
       <h2>Details</h2>
-      {description_html(e["description"])}{swiss_pairing_notice(e)}
+      {description_html(e["description"])}{swiss_pairing_notice(e)}{guide}
     </section>
 
     {register}{past}<section id="where">

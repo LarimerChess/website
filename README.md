@@ -13,6 +13,7 @@ The Treasurer files the [Colorado periodic report](docs/colorado-periodic-report
 | Page | Files |
 |---|---|
 | Home, / | index.html; calendar.js fills the event cards from events.json |
+| Join, /join/ | Adult and youth starting points, join-events.js for calendar recommendations, and /join/first-tournament/ for new competitors. See [newcomer rollout](docs/newcomers.md). |
 | Events, /events/ | events/index.html with calendar.js's filters; each club event's page, events/<name>/, is written by scripts/build_pages.py and takes entries with register.js |
 | Scholastic, /scholastic/ | calendar.js, showing the events tagged for youth |
 | Entries, /entries/ | entries.js, which shows the live database's copy of the lists first once LIVE_DB in register.js is set |

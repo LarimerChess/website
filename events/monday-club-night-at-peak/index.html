@@ -121,6 +121,8 @@ a { color: var(--accent); }
 }
 
 section { padding: 40px 0; border-bottom: 1px solid var(--line); }
+.cards.join-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.join-cards p + p:not(:empty) { margin-top: 8px; }
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -311,6 +313,14 @@ html { scroll-padding-top: var(--nav-height, 80px); }
 .site-nav ul { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; padding: 0; list-style: none; font-size: 15px; font-weight: 600; }
 .site-nav a:hover, .site-nav a[aria-current] { color: var(--accent); }
 .site-nav ul a[aria-current] { text-decoration: underline; text-underline-offset: 6px; }
+.site-nav ul a[href="/join/"] {
+  background: var(--accent);
+  color: var(--bg);
+  border-radius: 5px;
+  padding: 3px 8px;
+  text-underline-offset: 3px;
+}
+.site-nav ul a[href="/join/"]:hover { text-decoration: underline; }
 .site-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
 main > h1:first-child { margin-top: 32px; }
 .visually-hidden {
@@ -744,7 +754,7 @@ section.td-table td { white-space: nowrap; }
         <li><a href="/standings/">Standings</a></li>
         <li><a href="/results/">Results</a></li>
         <li><a href="/scholastic/">Scholastic</a></li>
-        <li><a href="/#join">Join</a></li>
+        <li><a href="/join/">Join</a></li>
       </ul>
     </div>
   </nav>
@@ -763,7 +773,7 @@ section.td-table td { white-space: nowrap; }
       <p>Club games are US Chess events. A current US Chess membership is required. Join or renew at <a href="https://new.uschess.org/join-us-chess#:~:text=Individual%20Membership%20Options" target="_blank" rel="noopener">new.uschess.org/join-us-chess<span class="visually-hidden"> (opens in a new tab)</span></a></p>
       <p>Players under 18 may come on their own. Parents remain responsible for them; the club doesn't supervise minors.</p>
       <p>Questions: <a href="mailto:president@larimerchess.org">president@larimerchess.org</a></p>
-      <p>In round one, single-section events normally use accelerated pairings within rating groups to reduce large rating gaps. Events with multiple sections normally use standard Swiss pairings. The tournament director may choose either method for round one. All later rounds use standard Swiss pairings.</p>
+      <p>In round one, single-section events normally use accelerated pairings within rating groups to reduce large rating gaps. Events with multiple sections normally use standard Swiss pairings. The tournament director may choose either method for round one. All later rounds use standard Swiss pairings.</p><p><a href="/join/first-tournament/">What to expect at your first tournament</a></p>
     </section>
 
     <section id="register">

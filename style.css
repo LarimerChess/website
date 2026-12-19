@@ -94,6 +94,8 @@ a { color: var(--accent); }
 }
 
 section { padding: 40px 0; border-bottom: 1px solid var(--line); }
+.cards.join-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.join-cards p + p:not(:empty) { margin-top: 8px; }
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -284,6 +286,14 @@ html { scroll-padding-top: var(--nav-height, 80px); }
 .site-nav ul { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; padding: 0; list-style: none; font-size: 15px; font-weight: 600; }
 .site-nav a:hover, .site-nav a[aria-current] { color: var(--accent); }
 .site-nav ul a[aria-current] { text-decoration: underline; text-underline-offset: 6px; }
+.site-nav ul a[href="/join/"] {
+  background: var(--accent);
+  color: var(--bg);
+  border-radius: 5px;
+  padding: 3px 8px;
+  text-underline-offset: 3px;
+}
+.site-nav ul a[href="/join/"]:hover { text-decoration: underline; }
 .site-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
 main > h1:first-child { margin-top: 32px; }
 .visually-hidden {
