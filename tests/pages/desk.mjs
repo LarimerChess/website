@@ -225,6 +225,19 @@ reopened.cancel && JSON.stringify(reopened.games) === JSON.stringify(byHand.game
   : fail(`TD desk editing a posted round: ${JSON.stringify({ reopened, reposted })}`);
 await handPage.close();
 
+const carryDesk = deskState([{ games: [
+  { board: 1, white: "11111111", black: "22222222", result: "1-0", section: "" },
+  { board: 2, white: "44444444", black: "33333333", result: "0-1", section: "" },
+], byes: [], out: [], posted: true }]);
+const carryPage = await mocked("/td/ accelerated round two", carryDesk.answer);
+await signIn(carryPage);
+await carryPage.waitForFunction(() => document.querySelector(".run-round-title").textContent === "Round 2: check in");
+await carryPage.waitForSelector("#run-accelerated:enabled:checked", { visible: true });
+await press(carryPage, "#run-accelerated");
+await carryPage.waitForSelector("#run-accelerated:enabled:not(:checked)", { visible: true });
+pass("Round two detects accelerated opening boards on load and lets the TD opt out");
+await carryPage.close();
+
 // Byes asked for in advance at check-in: Ben and Cal asked for round 2, so both start round 2
 // as half-point byes, which the pairing takes, without counting as unsaved work that holds back the desk's
 // reloads. The rounds not yet paired are listed under Byes and unplayed rounds, and the register form offers only those.

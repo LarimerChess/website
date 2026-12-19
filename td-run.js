@@ -44,11 +44,9 @@ let workParts = [];
 let previousSection = "";
 let withdrawalSaving = false;
 let accelerationKey = "";
-let accelerationSectionCount = 0;
-let accelerateFirstRound = false;
+let accelerationRound = "";
 
 const canAccelerate = (s) => s.format === "swiss" && !s.extra;
-runAccelerated.addEventListener("change", () => { accelerateFirstRound = runAccelerated.checked; });
 
 const hasRound = (r) => Boolean(r && (r.games.length || r.byes.length));
 const sectionPosted = (number, key) => {
@@ -186,7 +184,7 @@ async function loadRun() {
   const key = choice.value;
   if (accelerationKey !== key) {
     accelerationKey = key;
-    accelerationSectionCount = 0;
+    accelerationRound = "";
   }
   if (!key) {
     current = draft = null;
@@ -329,12 +327,18 @@ function renderCheckin(t, parts, next) {
   runPairings.hidden = true;
   runAcceleration.hidden = !active.some(canAccelerate);
   // Selecting one section still leaves the tournament's other sections in parts.
-  if (accelerationSectionCount !== parts.length) {
-    accelerationSectionCount = parts.length;
-    accelerateFirstRound = parts.length === 1;
+  const carry = active.filter(s => canAccelerate(s) && Pairing.accelerationGroup(s).size);
+  const roundKey = JSON.stringify([next, parts.length, carry.map(s => s.key)]);
+  if (accelerationRound !== roundKey) {
+    accelerationRound = roundKey;
+    runAccelerated.checked = next === 1 ? parts.length === 1 : next === 2 && carry.length > 0;
   }
-  runAccelerated.disabled = next !== 1;
-  runAccelerated.checked = next === 1 && accelerateFirstRound;
+  runAccelerated.disabled = next > 1 && !carry.length;
+  document.getElementById("run-accelerated-hint").textContent = next === 1
+    ? "Split the field by rating. The upper group gets one pairing point in round 2 by default."
+    : carry.length
+      ? "Give the upper group from round 1 one extra point for this round's pairings only. Standings stay unchanged."
+      : "No accelerated rating groups found in round 1.";
   // A round robin's pairings come from its table, so a player not here loses that game by forfeit.
   runCheckinHint.textContent = active.some(Pairing.roundRobin)
     ? "Everyone starts as Present; change anyone who isn't here. A round robin's table fixes its pairings, so a player not here loses that round's game by forfeit."
@@ -1425,7 +1429,7 @@ async function checkIn(number) {
 
 document.querySelector(".run-pair").addEventListener("click", async () => {
   const number = workNumber;
-  const accelerated = number === 1 && accelerateFirstRound;
+  const accelerated = runAccelerated.checked;
   if (![...runAttendance.querySelectorAll(".run-this-round")].some((s) => s.value === "play" || s.value === "half")) {
     return void refuse("Nobody is present to pair.", runStatus);
   }

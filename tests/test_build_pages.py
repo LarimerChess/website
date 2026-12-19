@@ -167,7 +167,7 @@ class SwissPairingNotice(unittest.TestCase):
                     body = page.split(f'<section id="{section}">')[1].split("</section>")[0]
                     self.assertIn("single-section events normally use accelerated pairings within rating groups", body)
                     self.assertIn("Events with multiple sections normally use standard Swiss pairings", body)
-                    self.assertIn("All later rounds use standard Swiss pairings", body)
+                    self.assertIn("upper group gets one extra point for pairing only", body)
 
     def test_other_formats_do_not_disclose_swiss_pairing(self):
         for pairing in ("", "quad", "arena"):

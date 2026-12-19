@@ -13,7 +13,8 @@
 //
 // pairRound(tournament, { halfByes, zeroByes, absent, house, out, coin, accelerated, extra }) returns { games: [{ board, white, black }], byes, notes }
 // for the next round. coin, for round one: "white" if the higher-rated player on board one has white;
-// accelerated splits round one's available players into two rating groups before pairing; extra, for
+// accelerated splits round one's available players into two rating groups. Round two defaults to one
+// pairing point for the upper group. Later rounds require explicit opt-in. extra, for
 // an extra rated games section, whose odd player has the round unplayed rather than a full-point bye.
 //
 // A tournament with sections also has sections: [{ name, under }] and each player's section;
@@ -456,11 +457,24 @@
     return p && !p.hadFullBye ? fullByeProblem(p, playing) : "";
   }
 
+  const upperGroupSize = count => 2 * Math.ceil(count / 4);
+
+  // Rebuild the split from the opening boards so reloads and late entrants don't move the cutoff.
+  function accelerationGroup(t) {
+    const games = t.rounds[0]?.games;
+    if (t.extra || t.first > 1 || !games || games.length < 2) return new Set();
+    const ids = new Set(games.flatMap(g => [g.white, g.black]));
+    const ranked = t.players.filter(p => ids.has(p.id)).map(p => ({ ...p, score: 0 })).sort(byRank);
+    if (ranked.length !== games.length * 2) return new Set();
+    const upper = new Set(ranked.slice(0, upperGroupSize(ranked.length)).map(p => p.id));
+    return games.every(g => upper.has(g.white) === upper.has(g.black)) ? upper : new Set();
+  }
+
   /** 28J: round one. Upper half against lower half by rating, colors alternating down from the coin. */
   function firstRound(players, coin, accelerated) {
     const sorted = [...players].sort(byRank);
     // Use two even groups as close in size as possible, with any extra pair in the upper group.
-    const upperSize = 2 * Math.ceil(sorted.length / 4);
+    const upperSize = upperGroupSize(sorted.length);
     const groups = accelerated && sorted.length >= 4 ? [sorted.slice(0, upperSize), sorted.slice(upperSize)] : [sorted];
     const pairs = groups.flatMap((group) => {
       const half = group.length / 2;
@@ -511,6 +525,11 @@
       }
     }
     const firstGames = tournament.rounds.every((r) => !r.games.length);
+    const carry = options.accelerated ?? (tournament.rounds.length === 1);
+    if (!firstGames && !options.extra && carry) {
+      const upper = accelerationGroup(tournament);
+      for (const p of playing) if (upper.has(p.id)) p.score += 1;
+    }
     const accelerated = options.accelerated === true && !options.extra && tournament.rounds.length === 0;
     let pairs = firstGames ? firstRound(playing, options.coin, accelerated) : pairGroups(playing);
     if (!pairs) {
@@ -963,14 +982,14 @@
     return sections(t).filter((s) => s.players.length && playsIn(s, number) && (!names || names.includes(s.name))).map((s) => {
       const own = typeof options === "function" ? options(s) : options;
       const result = roundRobin(s) ? pairRoundRobin(s, number - s.first + 1, own)
-        : pairRound(s, { ...own, accelerated: number === 1 && own?.accelerated, extra: s.extra });
+        : pairRound(s, { ...own, accelerated: s.first === 1 ? own?.accelerated : false, extra: s.extra });
       const offset = s.key ? 0 : board;
       board += result.games.length;
       return { section: s.key, name: s.name, format: s.format, ...result, games: result.games.map((g) => ({ ...g, board: g.board + offset })) };
     });
   }
 
-  const Pairing = { BYE_KINDS, byeKind, pairRound, standings, roundByRound, roundCells, ratingEstimates, specialRating, standardRating, pairQuadRound, quadStandings, roundRobin, roundRobinTable, roundRobinRounds, pairRoundRobin, roundRobinStandings, sections, playsIn, pairSections, placeIn, mayEnter,
+  const Pairing = { BYE_KINDS, byeKind, accelerationGroup, pairRound, standings, roundByRound, roundCells, ratingEstimates, specialRating, standardRating, pairQuadRound, quadStandings, roundRobin, roundRobinTable, roundRobinRounds, pairRoundRobin, roundRobinStandings, sections, playsIn, pairSections, placeIn, mayEnter,
     offersHalfBye, byeProblems, fullByeNote, QUAD_TABLE, dueColor, assignColors, histories, POINTS };
   if (typeof module !== "undefined" && module.exports) module.exports = Pairing;
   else root.Pairing = Pairing;

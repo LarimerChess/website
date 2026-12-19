@@ -111,7 +111,7 @@ test("a house player takes their rating position and uses missed rounds only for
   assert.equal(Pairing.standings(t).find((p) => p.id === "1900").score, 0);
 });
 
-test("acceleration is limited to the tournament's first round", () => {
+test("acceleration starts only with a regular Swiss first round", () => {
   const players = [2000, 1900, 1800, 1700, 1600, 1500].map((rating) => ({ id: String(rating), rating, section: "Open" }));
   const t = { players, rounds: [], sections: [{ name: "Open" }] };
   const accelerated = { coin: "white", accelerated: true };
@@ -122,7 +122,10 @@ test("acceleration is limited to the tournament's first round", () => {
 
   const rounds = [{ games: first.games.map((g) => ({ ...g, result: "1-0" })), byes: [] }];
   const played = { ...t, rounds };
-  assert.deepEqual(Pairing.pairRound(played, accelerated), Pairing.pairRound(played, standard));
+  assert.deepEqual([...Pairing.accelerationGroup(played)], ["2000", "1900", "1800", "1700"]);
+  const normal = { ...t, rounds: [Pairing.pairSections(t, standard)[0]] };
+  assert.equal(Pairing.accelerationGroup(normal).size, 0);
+  assert.deepEqual(Pairing.pairRound(normal, accelerated), Pairing.pairRound(normal, standard));
   const byeOnly = { ...t, rounds: [{ games: [], byes: [{ id: "1500", points: 0, kind: "zero" }] }] };
   assert.deepEqual(Pairing.pairRound(byeOnly, accelerated), Pairing.pairRound(byeOnly, standard));
   const lateSection = { ...byeOnly, sections: [{ name: "Open", first: 2 }] };
@@ -702,4 +705,42 @@ test("30B: in a round robin of six, a player who withdrew after two of five game
   const withdrawnAfterThree = Pairing.roundRobinStandings({ format: "rr", players, rounds: [...rounds, ...Pairing.roundRobinTable(6, "rr").slice(2, 3).map((round) => ({
     games: round.map(([w, b]) => ({ white: players[w - 1].id, black: players[b - 1].id, result: "1-0" })), byes: [], out: ["f"] }))] });
   assert.notEqual(withdrawnAfterThree.find((r) => r.id === "f").place, null, "three of five is more than half");
+});
+
+test("the opening upper group keeps one pairing point across rounds, without changing scores or byes", () => {
+  const players = Array.from({ length: 8 }, (_, i) => ({ id: String(i), rating: 2000 - i * 100 }));
+  const t = { players, rounds: [] };
+  const first = Pairing.pairRound(t, { accelerated: true });
+  t.rounds.push({ games: first.games.map(g => ({ ...g, result: "1/2-1/2" })), byes: [] });
+  const opponents = games => games.map(g => [g.white, g.black].sort().join("")).sort();
+  const sameGroup = g => (Number(g.white) < 4) === (Number(g.black) < 4);
+  const [second] = Pairing.pairSections(t);
+  assert.equal(second.games.length, 4);
+  assert.ok(second.games.every(sameGroup));
+  assert.notDeepEqual(opponents(second.games), opponents(Pairing.pairRound(t, { accelerated: false }).games));
+  assert.deepEqual(Pairing.pairRound(t, { extra: true }), Pairing.pairRound(t, { extra: true, accelerated: false }));
+  t.rounds.push({ games: second.games.map(g => ({ ...g, result: "1/2-1/2" })), byes: [] });
+  const third = Pairing.pairRound(t, { accelerated: true });
+  assert.equal(third.games.length, 4);
+  assert.ok(third.games.every(sameGroup));
+  assert.ok(Pairing.standings(t).every(p => p.score === 1));
+  t.players.push({ id: "late", rating: 2400 });
+  assert.deepEqual([...Pairing.accelerationGroup(t)], ["0", "1", "2", "3"]);
+  assert.deepEqual(Pairing.pairRound(t).byes, Pairing.pairRound(t, { accelerated: false }).byes);
+});
+
+test("one real point catches the upper group even after two rounds", () => {
+  const players = Array.from({ length: 16 }, (_, i) => ({ id: String(i), rating: 2400 - i * 100 }));
+  const t = { players, rounds: [] };
+  const first = Pairing.pairRound(t, { accelerated: true });
+  t.rounds.push({ games: first.games.map(g => ({ ...g, result: "1/2-1/2" })), byes: [] });
+  t.rounds.push({ games: Array.from({ length: 8 }, (_, i) => ({
+    white: String(i), black: String(8 + (i + 1) % 8), result: "0-1",
+  })), byes: [] });
+  const cross = g => (Number(g.white) < 8) !== (Number(g.black) < 8);
+  const third = Pairing.pairRound(t, { accelerated: true });
+  assert.equal(third.games.length, 8);
+  assert.ok(third.games.every(cross));
+  assert.deepEqual(Pairing.pairRound(t), Pairing.pairRound(t, { accelerated: false }));
+  assert.ok(!Pairing.pairRound(t, { accelerated: false }).games.some(cross));
 });
