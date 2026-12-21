@@ -800,20 +800,27 @@
   "tags": [
    "tournament",
    "all-ages",
-   "rated"
+   "rated",
+   "regular"
   ],
-  "url": "https://denverchess.com/tournaments/upcoming/11115032",
+  "url": "https://coloradochess.com/tournament/dcc-tribute-to-mlk-2027/",
   "price": "",
   "pairing": "",
   "rounds": "",
   "page": "",
-  "start": "2027-01-16T00:00:00-07:00",
-  "end": "2027-01-18T00:00:00-07:00",
-  "allDay": true,
-  "location": "Denver, CO",
-  "place": {},
+  "start": "2027-01-16T10:00:00-07:00",
+  "end": "2027-01-17T19:00:00-07:00",
+  "allDay": false,
+  "location": "Hilton Garden Inn Denver Tech Center, 7675 E Union Ave, Denver, CO 80237",
+  "place": {
+   "name": "Hilton Garden Inn Denver Tech Center",
+   "street": "7675 E Union Ave",
+   "city": "Denver",
+   "region": "CO",
+   "zip": "80237"
+  },
   "city": "Denver",
-  "description": "Cost: entry fee; amounts on the tournament page.\n\nDCC Tribute to MLK 2027, a weekend chess tournament.\n\nRun by Denver Chess Club. Not organized by the Larimer County Chess Club.\n\nDetails and registration: https://denverchess.com/tournaments/upcoming/11115032\n\nDenver, CO"
+  "description": "Cost: entry fee; amounts on the tournament page.\nTime control: All Rounds G/90, +30 seconds increment\n\nDCC Tribute to MLK 2027, a weekend chess tournament.\n\nRun by Denver Chess Club. Not organized by the Larimer County Chess Club.\n\nDetails and registration: https://coloradochess.com/tournament/dcc-tribute-to-mlk-2027/\n\nHilton Garden Inn Denver Tech Center\n7675 E Union Ave, Denver, CO 80237"
  },
  {
   "title": "Drop-In Open Chess (ages 55+) at Chilson Senior Center",
