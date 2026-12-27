@@ -453,8 +453,10 @@ await desk.type("#td-override", "OVERRIDE 1234567");
 const overrideButton = '.td-membership [value="override"]';
 if (!await desk.$eval(overrideButton, b => b.disabled)) fail("Partial ID unlocked the membership override");
 await desk.type("#td-override", "8");
+const rowBeforeOverride = await desk.$(".td-entries tbody tr");
 await desk.click(overrideButton);
-await desk.waitForFunction(() => document.querySelectorAll(".td-save-done").length === 3);
+// Saving finishes before the desk replaces the entries and their payment buttons.
+await desk.waitForFunction(row => !row.isConnected && document.querySelectorAll(".td-save-done").length === 3, {}, rowBeforeOverride);
 blockMembership = false;
 const overrides = deskCalls.filter(c => c.membershipOverride);
 overrides.length === 1 && overrides[0].membershipOverride === "OVERRIDE 12345678"
