@@ -13,6 +13,13 @@ const doneDesk = deskState([played([["11111111", "33333333", "1-0"], ["44444444"
 const keptRounds = JSON.parse(JSON.stringify(doneDesk.held.rounds));
 const deskAnswer = doneDesk.answer;
 doneDesk.answer = (p) => {
+  if (p.action === "removePlayer") {
+    doneDesk.calls.push(p);
+    if (p.id !== "55555555" || p.event !== "classic" || p.date !== "2026-11-07") return { error: "Wrong player or event." };
+    doneDesk.held.players = doneDesk.held.players.filter(player => player.id !== p.id);
+    doneDesk.held.rounds = structuredClone(keptRounds);
+    return { ok: true, message: "Removed Eve." };
+  }
   if (p.action === "rounds") {
     doneDesk.held.plannedRounds = Number(p.rounds);
     return { ok: true, message: `It plays ${p.rounds} rounds.` };
@@ -38,8 +45,14 @@ await donePage.evaluateOnNewDocument(() => {
   window.showDirectoryPicker = async () => folder;
 });
 // What the TD types when Restart asks for the tournament's name.
-let typedName = "";
-donePage.on("dialog", (dialog) => dialog.accept(dialog.type() === "prompt" ? typedName : undefined));
+let typedName = "", cancelRemoval = false, warning = "";
+donePage.on("dialog", (dialog) => {
+  if (cancelRemoval) {
+    warning = dialog.message();
+    return dialog.dismiss();
+  }
+  return dialog.accept(dialog.type() === "prompt" ? typedName : undefined);
+});
 await signIn(donePage);
 await donePage.waitForFunction(() => document.querySelectorAll(".run-report-download").length === 3);
 const kept = () => donePage.evaluate(() => Object.keys(window.keptFiles).sort().join(","));
@@ -57,6 +70,34 @@ const first = await keptPlayers();
 const records = await donePage.evaluate(() => new DataView(new Uint8Array(window.keptFiles["TDEXPORT.DBF"]).buffer).getUint32(4, true));
 const told = await donePage.$eval(".run-report-folder-status", (p) => p.textContent);
 await axeBoth(donePage, "TD desk with the rating report");
+// This player is already absent from Entries. Removal must still reach the roster and saved files.
+doneDesk.held.players.push({ id: "55555555", number: 5, name: "Eve", rating: 1900, section: "", out: null });
+doneDesk.held.rounds.forEach((r, i) => r.byes.push({ id: "55555555", points: i < 2 ? 0.5 : 0, kind: i < 2 ? "half" : "unplayed" }));
+await donePage.evaluate(() => document.dispatchEvent(new Event("td-choice")));
+const fileCount = (count) => donePage.waitForFunction((n) =>
+  new DataView(new Uint8Array(window.keptFiles["TDEXPORT.DBF"]).buffer).getUint32(4, true) === n, {}, count);
+await fileCount(5);
+await press(donePage, ".run-remove-wrap summary");
+const eligible = await donePage.$$eval("#run-remove-id option", options => options.map(o => o.value).filter(Boolean));
+await donePage.select("#run-remove-id", "55555555");
+cancelRemoval = true;
+await press(donePage, ".run-remove-player button");
+eligible.join() === "55555555" && warning.includes("Eve") && warning.includes("Classic") && !doneDesk.calls.some(p => p.action === "removePlayer")
+  ? pass("Only the unpaired player is offered and cancellation leaves the finished event alone")
+  : fail(`Unexpected player removal choices or confirmation: ${eligible} / ${warning}`);
+cancelRemoval = false;
+await press(donePage, ".run-remove-player button");
+await fileCount(4);
+const afterRemoval = await donePage.evaluate(() => ({
+  hidden: document.querySelector(".run-remove-wrap").hidden,
+  status: document.querySelector(".run-status").textContent,
+  names: [...document.querySelectorAll(".run-standings tbody tr")].map(row => row.cells[1].textContent),
+  bye: Boolean(document.querySelector('#run-bye-player option[value="55555555"]')),
+}));
+afterRemoval.hidden && afterRemoval.status.includes("4 players") && afterRemoval.names.length === 4 &&
+  !afterRemoval.names.includes("Eve") && !afterRemoval.bye && (await keptPlayers()) === first && doneDesk.calls.filter(p => p.action === "removePlayer").length === 1
+  ? pass("Removal after the final round refreshes the standings and restores the original four-player DBF")
+  : fail(`Unexpected tournament or report after removal: ${JSON.stringify(afterRemoval)}`);
 doneDesk.held.rounds[2].games[0].result = "0-1";
 await reload();
 const rewritten = (await kept()) === "TDEXPORT.DBF,THEXPORT.DBF,TSEXPORT.DBF" && (await keptPlayers()) !== first;
@@ -257,7 +298,7 @@ quadShown.quadHead.join("|") === "Place|Name|Rating|Score|Round 1|Round 2|Round 
   && quadShown.quadTop.join("|") === "1|Q3|1900|2|L3 b|W2 w|W4 w|3|"
   ? pass("TD desk quad standings show each round and head-to-head, as the Standings page does")
   : fail(`TD desk quad standings: ${JSON.stringify([quadShown.quadHead, quadShown.quadTop])}`);
-JSON.stringify(quadShown.options) === JSON.stringify(["play", "absent", "half", "zero", "withdraw"])
+JSON.stringify(quadShown.options) === JSON.stringify(["play", "absent", "half", "zero", "playHouse", "withdraw"])
   && quadShown.standings.join() === "Sonneborn-Berger,Sonneborn-Berger,Median" && quadShown.planned.join() === "Extra games" && quadShown.plannedShown
   ? pass("TD desk runs quads' extra games section as a Swiss with a TD half-point bye option, and changes only its rounds")
   : fail(`TD desk quads with an extra games section: ${JSON.stringify(quadShown)}`);

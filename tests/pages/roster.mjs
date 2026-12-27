@@ -33,6 +33,11 @@ const tab = await mocked("/td/ managing tournament withdrawal from the roster", 
 tab.on("dialog", (dialog) => dialog.accept());
 await signIn(tab);
 await tab.waitForSelector(control);
+await press(tab, ".run-remove-wrap summary");
+const noGames = await tab.$$eval("#run-remove-id option", options => options.filter(o => o.value).map(o => o.value));
+noGames.length === 4 && noGames.includes("33333333")
+  ? pass("Every player, including a withdrawal, is eligible before the first pairing")
+  : fail(`Unexpected removal choices before round one: ${noGames}`);
 JSON.stringify(await actions(tab, "Cal")) === JSON.stringify(["Remove Cal", "Bring back Cal"])
   ? pass("The full roster offers Bring back beside Remove before round one")
   : fail(`Unexpected roster controls: ${JSON.stringify(await actions(tab, "Cal"))}`);
@@ -69,6 +74,9 @@ const draftPage = await mocked("/td/ restoring a falsely withdrawn player withou
 await signIn(draftPage);
 await draftPage.waitForSelector(control);
 await draftPage.waitForSelector(".run-pairings:not([hidden])");
+await draftPage.$eval(".run-remove-wrap", el => el.hidden)
+  ? pass("Every player with a saved opponent is protected, even before posting")
+  : fail("A player paired in a saved draft could be removed");
 await press(draftPage, ".run-games tbody tr:nth-child(1) .td-buttons button:first-child");
 const draftBefore = await draftPage.evaluate(() => JSON.stringify(draft));
 await press(draftPage, control);

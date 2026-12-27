@@ -825,7 +825,10 @@
   function pairRoundRobin(s, own, options = {}) {
     const size = s.size || s.players.length;
     const gone = new Set([...(options.out || []), ...s.rounds.flatMap((r) => r.out || [])]);
-    const byNumber = new Map(s.players.filter((p) => p.number <= size).map((p) => [p.number, p]));
+    // A removed player leaves a vacant seat in the draw. Standings and exports still number players consecutively.
+    const seat = (p) => s.order?.length ? s.order.indexOf(p.id) + 1 : p.number;
+    const inDraw = (p) => seat(p) > 0 && seat(p) <= size;
+    const byNumber = new Map(s.players.filter(inDraw).map((p) => [seat(p), p]));
     const games = [], byes = [], notes = [];
     for (const [w, b] of roundRobinTable(size, s.format)[own - 1] || []) {
       const white = byNumber.get(w), black = byNumber.get(b);
@@ -836,7 +839,7 @@
         notes.push(`${here[0].name || here[0].id} sits out this round.`);
       }
     }
-    const extra = s.players.filter((p) => p.number > size && !gone.has(p.id));
+    const extra = s.players.filter((p) => !inDraw(p) && !gone.has(p.id));
     if (extra.length) notes.push(`${extra.map((p) => p.name || p.id).join(", ")} joined after the round robin began, so the table doesn't pair them; pair them by hand or move them.`);
     return { games, byes, notes };
   }
@@ -969,8 +972,8 @@
         out: (r.out || []).filter((id) => ids.has(id)) }));
       // Another section can be several rounds ahead; only this section's paired rounds count.
       while (rounds.length && !rounds.at(-1).games.length && !rounds.at(-1).byes.length) rounds.pop();
-      const size = ROUND_ROBINS.includes(format) ? (order.length ? players.filter((p) => order.includes(p.id)).length : players.length) : null;
-      return { extra: false, ...g, format, size, first, last, players, rounds };
+      const size = ROUND_ROBINS.includes(format) ? order.length || players.length : null;
+      return { extra: false, ...g, format, size, order, first, last, players, rounds };
     });
   }
 

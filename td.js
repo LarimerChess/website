@@ -869,7 +869,9 @@ async function showDeskEntries(quiet = false) {
     remove.textContent = "Remove";
     remove.append(hidden(` ${e.name}`));
     remove.addEventListener("click", async () => {
-      if (!confirm(`Remove ${e.name}?`)) return;
+      const roster = loadedTournament?.key === choice.value && loadedTournament.players.some((p) => p.id === e.id);
+      if (!confirm(`Withdraw the registration for ${e.name}?` + (roster
+        ? " This keeps their tournament record. For a player with no games, use “Remove a player from the tournament” under Run the tournament to clear it." : ""))) return;
       remove.disabled = true;
       const result = await call("remove", { token: e.token });
       deskStatus.textContent = result.message || result.error;

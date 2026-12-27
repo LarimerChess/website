@@ -956,6 +956,15 @@ section.td-table td { white-space: nowrap; }
               <button class="button button-secondary" type="submit">Add the section</button>
             </form>
           </details>
+          <details class="run-remove-wrap" hidden>
+            <summary>Remove a player from the tournament</summary>
+            <form class="register-form run-remove-player">
+              <p class="register-hint" id="run-remove-hint">Only players with no games appear here, even after the last round. A pairing with an opponent counts as a game, including a saved draft or a forfeit.</p>
+              <label for="run-remove-id">Player to remove</label>
+              <select id="run-remove-id" name="player" required aria-describedby="run-remove-hint"></select>
+              <button class="button button-secondary" type="submit">Remove from tournament</button>
+            </form>
+          </details>
           <p><button class="button button-secondary run-restart" type="button">Restart the tournament</button></p>
           <div class="register-form run-report" hidden>
             <h3>Rating report</h3>
@@ -1187,11 +1196,11 @@ section.td-table td { white-space: nowrap; }
   </footer>
   <script src="../register.js?v=e44dbc018c" defer></script>
   <script src="../live.js?v=d1a40ee2c6" defer></script>
-  <script src="../td.js?v=728286d254" defer></script>
+  <script src="../td.js?v=8b8324b58f" defer></script>
   <script src="../td-contacts.js?v=767ef2a766" defer></script>
-  <script src="../pairing.js?v=bd10633484" defer></script>
+  <script src="../pairing.js?v=2778105743" defer></script>
   <script src="../ratingreport.js?v=0736759bc2" defer></script>
-  <script src="../td-run.js?v=067a7a9bdb" defer></script>
+  <script src="../td-run.js?v=bd07a13da1" defer></script>
   <script src="../arena.js?v=86644ed875" defer></script>
   <script src="../td-arena.js?v=6e3207941e" defer></script>
 </body>

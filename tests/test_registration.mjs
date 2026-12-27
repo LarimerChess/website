@@ -2177,6 +2177,120 @@ function classicRunning(store) {
 }
 
 for (const store of STORES) {
+  test(`remove a no-show after the last round even if their registration was already withdrawn (${store})`, () => {
+    const event = "monday-club-night-at-peak", date = "2099-10", key = `${event}/${date}`, id = "22222222";
+    const others = ["11111111", "33333333"];
+    const sections = [{ name: "Open" }, { name: "Extra", extra: true, first: 3, last: 3, players: [...others, id] }];
+    const { gs, rows, desk, db } = byes({
+      Entries: [["Event", "Date", "US Chess ID", "Status", "Token"], [event, date, id, "withdrawn", "t1"]],
+      Tournaments: [["Key", "Event", "Name", "Format", "Rounds", "Status", "Sections"],
+        [key, event, "Club Night", "swiss", "3", "running", JSON.stringify(sections)]],
+      Players: [["Key", "No.", "US Chess ID", "Name", "Section", "Out from round"],
+        [key, "1", others[0], "A", "Open", ""], [key, "2", id, "B", "Open", "3"], [key, "3", others[1], "C", "Open", ""],
+        ["other/2099-10", "1", id, "B", "", ""]],
+      Rounds: [["Key", "Round", "Board", "White", "Black", "Result", "Bye points", "Posted", "Section", "Bye kind"],
+        ...["half", "half", "unplayed"].flatMap((kind, i) => [
+          [key, i + 1, "1", ...others, "1-0", "", NIGHTS[i], "Open", ""],
+          [key, i + 1, "", id, "", "", i < 2 ? "0.5" : "0", NIGHTS[i], "Open", kind]]),
+        [key, "3", "", id, "", "", "0", NIGHTS[2], "Extra", "zero"],
+        ["other/2099-10", "1", "1", id, others[0], "0-1", "", NIGHTS[0], "", ""]],
+    }, store);
+    const fields = { action: "removePlayer", event, date, id };
+    assert.equal(gs.currentTournaments()[0].players.length, 3);
+    const keep = rows("Rounds").filter(r => r.Black);
+    assert.equal(desk(fields).ok, true);
+    eq(rows("Rounds"), keep);
+    eq(rows("Players").map(r => r.Key), [key, key, "other/2099-10"]);
+    const shown = gs.currentTournaments()[0];
+    eq(shown.players.map(p => p.id), others);
+    eq(shown.sections[1].players, others);
+    assert.ok(shown.rounds.every(r => !r.byes.length && !r.out.length));
+    assert.ok(!JSON.stringify(shown).includes(id));
+    if (store === "firebase") eq(JSON.parse(db.root.public.tournaments[`${event}:${date}`]), shown);
+    assert.match(desk(fields).error, /Not a player/);
+  });
+
+  test(`removal withdraws only this tournament's entries and a stale desk cannot restore the player (${store})`, () => {
+    const event = "monday-club-night-at-peak", date = "2099-10", key = `${event}/${date}`, id = "66666666";
+    const t = byes({
+      Entries: [["Event", "Date", "US Chess ID", "Name", "Status", "Token", "Paid"],
+        [event, NIGHTS[0], id, "Ann", "registered", "t1", "5"], [event, NIGHTS[2], id, "Ann", "registered", "t2", ""],
+        [event, "2099-11", id, "Ann", "registered", "t3", ""], ["other", date, id, "Ann", "registered", "t4", ""]],
+      Tournaments: [["Key", "Event", "Name", "Format", "Rounds", "Status"], [key, event, "Club Night", "swiss", "4", "running"]],
+      Players: [["Key", "No.", "US Chess ID", "Name"], [key, "1", id, "Ann"]],
+      Rounds: [],
+    }, store);
+    const { gs, desk, rows } = t;
+    const fields = { event, date, id };
+    gs.readEntries_();
+    gs.readPayments_();
+    if (store === "firebase") seedRegistration(t);
+    assert.equal(desk({ ...fields, action: "removePlayer" }).ok, true);
+    const entries = gs.readEntries_();
+    eq(entries.rows.map(r => r[entries.col.Status]), ["withdrawn", "withdrawn", "registered", "registered"]);
+    assert.equal(entries.rows[0][entries.col.Paid], "5");
+    assert.equal(gs.syncPlayers(key).added, 0);
+    eq(rows("Players"), []);
+    assert.match(desk({ ...fields, action: "round", number: "1", byes: JSON.stringify([{ id, kind: "bye" }]) }).error, /roster/);
+    assert.match(desk({ ...fields, action: "round", number: "1", games: JSON.stringify([{ white: id, black: "77777777" }]) }).error, /roster/);
+    eq(rows("Rounds"), []);
+  });
+
+  test(`removing a no-show keeps the remaining round robin schedule and gives the export consecutive numbers (${store})`, () => {
+    const key = "classic/2026-11-07", order = ["11111111", "22222222", "33333333", "44444444", "55555555"];
+    const { gs, desk } = byes({
+      Tournaments: [["Key", "Event", "Name", "Format", "Rounds", "Status", "Sections"],
+        [key, "classic", "Classic", "swiss", "5", "running", JSON.stringify([{ name: "Open", format: "rr", order, last: 5 }])]],
+      Players: [["Key", "No.", "US Chess ID", "Name", "Section"],
+        ...order.map((id, i) => [key, i + 1, id, `Player ${i}`, "Open"])],
+      Rounds: [["Key", "Round", "Board", "White", "Black", "Result", "Bye points", "Posted", "Section", "Bye kind"],
+        [key, "1", "1", order[1], order[4], "1-0", "", "posted", "Open", ""],
+        [key, "1", "2", order[2], order[3], "0-1", "", "posted", "Open", ""],
+        [key, "1", "", order[0], "", "", "0", "posted", "Open", "unplayed"]],
+    }, store);
+    const [before] = Pairing.sections(gs.tournament(key, true));
+    assert.ok(desk({ action: "removePlayer", event: "classic", date: "2026-11-07", id: order[0] }).ok);
+    const shown = gs.tournament(key, true);
+    assert.ok(!JSON.stringify(shown).includes(order[0]));
+    const [after] = Pairing.sections(shown);
+    eq(after.players.map(p => p.number), [1, 2, 3, 4]);
+    for (let n = 2; n <= 5; n++) {
+      eq(Pairing.pairRoundRobin(after, n), Pairing.pairRoundRobin(before, n, { out: [order[0]] }), `round ${n}`);
+    }
+  });
+
+  test(`arena removal clears the queue for the no-show alone and protects both players in a game (${store})`, () => {
+    const key = "arena/2026-10-31", at = { event: "arena", date: "2026-10-31" };
+    const ids = ["11111111", "22222222", "33333333"];
+    const { gs, desk } = byes({
+      Tournaments: [["Key", "Event", "Name", "Format", "Status"], [key, "arena", "Arena", "arena", "running"]],
+      Players: [["Key", "No.", "US Chess ID", "Name"], ...ids.map((id, i) => [key, i + 1, id, `Player ${i}`])],
+      Arena: [["Key", "Game", "White", "Black"], [key, "1", ids[1], ids[2]]],
+    }, store);
+    gs.setQueue(key, ids.map(id => ({ id, sections: [] })));
+    for (const id of ids.slice(1)) assert.match(desk({ ...at, action: "removePlayer", id }).error, /game/);
+    assert.ok(desk({ ...at, action: "removePlayer", id: ids[0] }).ok);
+    eq(gs.tournament(key, true).queue.map(q => q.id), ids.slice(1));
+  });
+
+  test(`only a TD can remove a player and every pairing and rated event stays protected (${store})`, () => {
+    const { gs, desk, pair, rows, handEdit, ratings, cache } = classicRunning(store);
+    const fields = { event: "classic", date: "2026-11-07", action: "removePlayer", id: "66666666" };
+    assert.ok(gs.doPost({ parameter: fields }).login);
+    ratings["classic/2026-11-07"] = "202611070123";
+    assert.match(desk(fields).error, /US Chess has rated/);
+    delete ratings["classic/2026-11-07"];
+    delete cache.rated;
+    assert.equal(pair(1, false).ok, true);
+    for (const result of ["", "1-0", "0F-1F"]) {
+      handEdit("Rounds", 0, { Result: result, Posted: result ? "2026-11-07" : "", Section: "Extra" });
+      for (const id of ["66666666", "33333333"]) assert.match(desk({ ...fields, id }).error, /game/);
+    }
+    assert.equal(rows("Players").length, 4);
+    assert.equal(rows("Rounds").length, 2);
+    assert.ok(rows("Entries").every(r => r.Status === "registered"));
+  });
+
   test(`TD half-point byes excuse missed rounds, warn on exceptions, and preserve games (${store})`, () => {
     const { gs, rows, desk } = classicRunning(store);
     const key = "classic/2026-11-07";

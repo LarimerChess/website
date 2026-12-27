@@ -30,7 +30,7 @@
  *                               register, entries, remove, paid, refund, discount, toNight, byes, ledger,
  *                               incident, incidents, and for running tournaments: tournament, start,
  *                               sync, sections, sectionNames, section, extraSection, extraPlayer, dropSection, timeControl, round, result, results, byeKind,
- *                               out, rounds, restart, and for arenas:
+ *                               out, removePlayer, rounds, restart, and for arenas:
  *                               arenaJoin, arenaLeave, arenaPair, arenaResult, arenaPact, arenaCancel, arenaSections
  *
  * A TD signs in to the desk with Firebase Authentication (Google, or a link by email), and the
@@ -128,7 +128,7 @@ const TOURNAMENT_HEADERS = {
 };
 // TD desk actions that change a tournament, refused once US Chess has rated it.
 const TOURNAMENT_WRITES = ["sync", "sections", "sectionNames", "section", "extraSection", "extraPlayer", "dropSection", "timeControl", "round", "sectionRound", "result", "results", "byeKind", "out", "rounds", "restart", "byes",
-  "arenaJoin", "arenaLeave", "arenaPair", "arenaResult", "arenaPact", "arenaCancel", "arenaSections"];
+  "removePlayer", "arenaJoin", "arenaLeave", "arenaPair", "arenaResult", "arenaPact", "arenaCancel", "arenaSections"];
 const POSTS_PER_MINUTE = 20;
 // Wrong TD passwords allowed in an hour, counted from the first, from all devices that haven't
 // signed in before.
@@ -1593,6 +1593,7 @@ function doPost(e) {
       case "results": return json(saveResults(p));
       case "byeKind": return json(saveByeKind(p));
       case "out": return json(setOut(p));
+      case "removePlayer": return json(removePlayer_(p));
       case "rounds": return json(setRounds(p));
       case "restart": return json(restartTournament(`${p.event}/${p.date}`));
       case "arenaJoin": return json(arenaJoin(p));
@@ -2441,13 +2442,18 @@ function nightLabel(date) {
   return Utilities.formatDate(new Date(date + "T12:00:00Z"), TZ, "EEEE, MMMM d");
 }
 
+/** A club night's tournament covers both whole-month and individual night registrations. */
+function tournamentEntry(row, col, event, date) {
+  return row[col.Event] === event && active(row[col.Status])
+    && (row[col.Date] === date || (date.length === 7 && row[col.Date].startsWith(date + "-")));
+}
+
 /** TD check-in defaults by player. A player can fill in one night and pay normally on another. */
 function checkinDefaults(key, info) {
   const dates = roundDates(info);
   const [event, month] = key.split("/");
   const { col, rows } = readEntries_();
-  const mine = rows.filter((r) => r[col.Event] === event && active(r[col.Status])
-    && (r[col.Date] === month || r[col.Date].startsWith(month + "-")));
+  const mine = rows.filter((r) => tournamentEntry(r, col, event, month));
   const whole = new Set(mine.filter((r) => r[col.Date] === month).map((r) => r[col["US Chess ID"]]));
   const out = {};
   for (const r of mine) {
@@ -4262,6 +4268,11 @@ function saveRound(p) {
       }
     }
     const players = table("Players").rows.filter((r) => r.Key === key);
+    // Another desk may have removed a player since this draft was opened.
+    const roster = new Set(players.map((r) => r["US Chess ID"]));
+    if (games.some((g) => !roster.has(g.white) || !roster.has(g.black)) || byes.some((b) => !roster.has(b.id))) {
+      return { error: "A player is missing from the roster. Refresh and pair again." };
+    }
     const others = t.rows.filter((r) => r.Key === key && !replaces(r));
     const warnings = [];
     for (const b of byes) {
@@ -4387,6 +4398,60 @@ function setArenaSections(p) {
     })));
     clearTournamentCache(key);
     return { ok: true, message: `Sections: ${defined.sections.map((s) => s.name).join(", ")}.` };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** A TD can remove a no-show even after the last round. Check every section and
+ *  saved draft under the same lock as pairing. A forfeit still has an opponent. */
+function removePlayer_(p) {
+  const key = `${p.event}/${p.date}`;
+  const lock = lockTournaments();
+  try {
+    const tournaments = table("Tournaments");
+    const info = tournaments.rows.find((r) => r.Key === key);
+    if (!info) return { error: "No such tournament." };
+    if (info.Status === "rated") return { error: "US Chess has rated this tournament." };
+    const players = table("Players");
+    const mine = players.rows.filter((r) => r.Key === key && r["US Chess ID"] === p.id);
+    if (!p.id || mine.length !== 1) return { error: "Not a player in this tournament." };
+    const rounds = table("Rounds");
+    const involves = (r) => r.Key === key && (r.White === p.id || r.Black === p.id);
+    const records = rounds.rows.filter(involves);
+    if (records.some((r) => r.Black || r.Result || r["White report"] || r["Black report"]) || table("Arena").rows.some(involves)) {
+      return { error: `${mine[0].Name} has a game. Only players with byes or unplayed rounds can be removed.` };
+    }
+
+    // Otherwise the next roster sync would add them back. Keep registration and payment history.
+    const { sheet, col, rows } = readEntries_();
+    rows.forEach((row, i) => {
+      if (row[col["US Chess ID"]] === p.id && tournamentEntry(row, col, p.event, p.date)) {
+        sheet.getRange(i + 2, col.Status + 1).setValue("withdrawn");
+      }
+    });
+    if (info.Format === "arena") setQueue(key, (queues()[key] || []).filter((q) => q.id !== p.id));
+    const defs = sectionsOf(info);
+    // A quad can use the roster numbers as its draw, without an explicit order.
+    for (const d of defs) {
+      if (!d.order && !d.extra && d.name === mine[0].Section && ROUND_ROBINS.includes(formatOf(info, d))) {
+        d.order = players.rows.filter((r) => r.Key === key && r.Section === d.name)
+          .sort((a, b) => Number(a["No."]) - Number(b["No."])).map((r) => r["US Chess ID"]);
+      }
+    }
+    deleteRows(rounds, records);
+    deleteRows(players, mine);
+    if (defs.some((d) => d.players?.includes(p.id) || d.order?.includes(p.id))) {
+      for (const d of defs) {
+        if (d.players) d.players = d.players.filter((id) => id !== p.id);
+        // Keep the vacant seat in a posted draw. fitSections closes gaps before play starts.
+        if (d.order) d.order = d.order.map((id) => id === p.id ? null : id);
+      }
+      saveSections(tournaments, key, info, defs);
+    }
+    clearTournamentCache(key);
+    clearEntriesCache();
+    return { ok: true, message: `${mine[0].Name} was removed from ${info.Name} and its rating report.` };
   } finally {
     lock.releaseLock();
   }

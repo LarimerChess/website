@@ -244,6 +244,7 @@ function renderRun() {
     fillPlanned();
     renderSectionNames();
     renderExtras();
+    renderRemoval();
   }
   const selectedChoice = choices.find((c) => c.key === choice.value);
   if (!current) {
@@ -1183,9 +1184,9 @@ function renderGiveBye() {
   const players = current?.rounds.length && current.status !== "rated"
     ? current.players.filter((p) => byeSlots(p).length).sort((a, b) => a.name.localeCompare(b.name)) : [];
   giveBye.hidden = !players.length;
-  if (!players.length) return;
   const chosen = player.value;
   player.replaceChildren(...players.map((p) => option(p.id, nameOf(p.id), p.id === chosen)));
+  if (!players.length) return;
   const p = current.players.find((x) => x.id === player.value);
   const slots = byeSlots(p);
   const was = round.value;
@@ -1269,6 +1270,48 @@ function roundsInWords(numbers) {
 
 const SWISS_HEADINGS = ["Median", "Solkoff", "Cumulative", "Opp. cumulative", "Performance", "Est. rating"];
 const QUAD_HEADINGS = ["Sonneborn-Berger", "Head-to-head", "Performance", "Est. rating"];
+
+// The roster includes players whose registration has already been withdrawn.
+const removeForm = document.querySelector(".run-remove-player");
+const removeMenu = removeForm.elements.player;
+
+function renderRemoval() {
+  const games = current.rounds.flatMap((r) => r.games).concat(current.games || []);
+  const paired = new Set(games.flatMap((g) => [g.white, g.black]));
+  const eligible = current.players.filter((p) => !paired.has(p.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const wrap = removeForm.closest("details");
+  wrap.hidden = !eligible.length;
+  if (wrap.hidden || removeMenu.dataset.key !== current.key) wrap.open = false;
+  const selected = wrap.open ? removeMenu.value : "";
+  removeMenu.dataset.key = current.key;
+  removeMenu.replaceChildren(option("", "Choose a player", false),
+    ...eligible.map((p) => option(p.id, `${nameOf(p.id)} · ${p.id}`, p.id === selected)));
+}
+
+removeForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = removeMenu.value, key = choice.value;
+  if (!id || withdrawalSaving || current?.key !== key || current.status === "rated") return;
+  const unsaved = rePair || (draft && JSON.stringify(draft) !== JSON.stringify(draftFrom(draft.number)));
+  if (!confirm(`Remove ${nameOf(id)} from ${current.name}? This deletes their byes and unplayed rounds, removes them from the standings and rating report,`
+    + " and withdraws their entries for this tournament. Payment history stays intact."
+    + (unsaved ? " Reloading will discard unsaved pairings." : "") + " This cannot be undone.")) return;
+  const [event, date] = keyParts();
+  const button = removeForm.querySelector("button");
+  button.disabled = withdrawalSaving = true;
+  try {
+    const result = await call("removePlayer", { event, date, id });
+    if (choice.value !== key || !result.ok) return;
+    removeForm.closest("details").open = false;
+    await Promise.all([loadRun(), showDeskEntries(true)]);
+    if (choice.value === key) {
+      runStatus.textContent += " " + result.message;
+      deskStatus.textContent = result.message;
+    }
+  } finally {
+    button.disabled = withdrawalSaving = false;
+  }
+});
 
 /** The next unposted round of the player's main section, including a draft being edited. */
 function withdrawalRound(p) {
