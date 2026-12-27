@@ -134,6 +134,26 @@ function refuse(message, status) {
   refusedDialog.showModal();
 }
 
+async function reviewMembership(result) {
+  const dialog = document.querySelector(".td-membership");
+  if (dialog.open) return "";
+  const input = dialog.querySelector("input");
+  const phrase = "OVERRIDE " + result.overrideId;
+  dialog.querySelector(".td-membership-message").textContent = result.error;
+  dialog.querySelector("details").open = false;
+  dialog.querySelector("label").textContent = `Type ${phrase} to continue.`;
+  const override = dialog.querySelector('[value="override"]');
+  input.value = "";
+  override.disabled = true;
+  input.oninput = () => { override.disabled = input.value !== phrase; };
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+  return dialog.returnValue === "override" && input.value === phrase
+    && confirm(`Have you verified coverage for US Chess ID ${result.overrideId}? Registering without it can prevent submitting the entire rating report. Proceed with the override?`)
+    ? phrase : "";
+}
+
 async function call(action, fields = {}) {
   const result = await ask(action, fields).catch((error) => {
     if (!QUIET.has(action)) refuse("Couldn't reach the registration service, so nothing was saved. Try again.");
@@ -147,6 +167,9 @@ async function call(action, fields = {}) {
     signOut(result.error);
   } else if (result.error && result.maintenance === true && !maintenancePanel.hidden) {
     showMaintenance(true);
+  } else if (result.overrideId && !fields.membershipOverride) {
+    const membershipOverride = await reviewMembership(result);
+    if (membershipOverride) return call(action, { ...fields, membershipOverride });
   } else if (result.error && !QUIET.has(action)) {
     refuse(result.error);
   }
@@ -343,9 +366,10 @@ function choose(p) {
   player = p;
   playerInput.value = `${p.name} (${p.id})`;
   const current = choices.find((c) => c.key === choice.value);
-  const lapsed = p.expires && current && p.expires < current.first;
+  const lapsed = p.expires && current && p.expires < current.membershipThrough;
   chosen.textContent = `${p.name}, US Chess ID ${p.id}, ${p.state ? `${p.state}, ` : ""}rating ${p.rating || "unrated"}, `
-    + (p.expires ? `membership ${lapsed ? "expires before the event: " : "until "}${p.expires}.` : "no membership on record.")
+    + (p.expires ? `membership until ${p.expires}.` : "no membership on record.")
+    + (lapsed ? ` Renewal needed through ${current.membershipThrough}. Registration will recheck US Chess.` : "")
     + (p.phone ? ` Phone: ${p.phone}.` : "");
   // A past registration or the club's contacts give the email; the TD can change or clear it.
   if (p.email && !registerForm.elements.email.value) registerForm.elements.email.value = p.email;
@@ -688,7 +712,7 @@ async function showDeskEntries(quiet = false) {
   entriesDrawn = { key, entries };
   tdTable.tBodies[0].replaceChildren(...entries.map((e) => {
     const row = document.createElement("tr");
-    const lapsed = e.expires && current && e.expires < current.first;
+    const lapsed = e.expires && current && e.expires < current.membershipThrough;
     const off = [e.credit && `$${e.credit} credit`, e.discount && `$${e.discount} discount`].filter(Boolean).join(" and ");
     for (const text of [e.name, e.id, e.rating || "Unrated", e.for]) row.insertCell().textContent = text;
     showEntryByes(row.insertCell(), e);
@@ -849,7 +873,7 @@ async function showDeskEntries(quiet = false) {
         paidCell.append(" ", refund);
       }
     }
-    for (const text of [lapsed ? `Expires ${e.expires}` : e.expires ? "Current" : "None", e.email || ""]) {
+    for (const text of [lapsed ? `Renewal needed. Expires ${e.expires}` : e.expires ? "Current" : "Unverified", e.email || ""]) {
       row.insertCell().textContent = text;
     }
     if (e.out) {

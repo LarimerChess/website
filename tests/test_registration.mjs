@@ -166,7 +166,7 @@ function load(tabs, cache = {}, store = "sheet") {
     const [, id, games] = url.match(/members\/(\d+)(\/games)?/);
     const m = US_CHESS[id] || { outcomes: [] };
     const body = games ? { items: m.outcomes.map((outcome) => ({ player: { outcome } })) }
-      : { ratings: m.floor ? [{ ratingSystem: "R", floor: m.floor }] : [], stateRep: m.state ?? "CO", firstName: m.first, lastName: m.last };
+      : { expirationDate: "2100-01-01", ratings: m.floor ? [{ ratingSystem: "R", floor: m.floor }] : [], stateRep: m.state ?? "CO", firstName: m.first, lastName: m.last };
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify(body) };
   };
   const context = {
@@ -876,6 +876,34 @@ test("a night paid by card, then the whole month: the night moves to the month a
   eq(gs.entries("monday-club-night-at-peak/2026-10", true).map((e) => [e.paid, e.due]), [["", "9.50"]]);
 });
 
+test("even one night requires eight days beyond the last round of the monthly Swiss", () => {
+  const t = byes();
+  clubNights(t.gs);
+  const fields = { event: "monday-club-night-at-peak", date: "2026-10-05" };
+  let expirationDate = "2026-11-02";
+  t.gs.lookup = () => ({ lastName: "Ash", firstName: "Ann", ratings: [], expirationDate });
+  const denied = t.register({ ...fields, membershipOverride: "OVERRIDE 66666666" });
+  assert.match(denied.error, /US Chess membership.*2026-11-02.*2026-11-03.*Renew/);
+  assert.equal(denied.overrideId, undefined);
+  assert.equal(t.mail.length, 0);
+  assert.equal(t.entryByes().length, 0);
+  expirationDate = "2026-11-03T00:00:00Z";
+  assert.equal(t.register(fields).ok, true);
+});
+
+test("only a TD can override a short or unverified membership for the specified player", () => {
+  const t = byes();
+  t.gs.lookup = () => ({ lastName: "Ash", firstName: "Ann", ratings: [] });
+  assert.match(t.register({}).error, /verify.*US Chess membership/);
+  const fields = { category: "Adult", house: "1" };
+  const blocked = t.register({ ...fields, membershipOverride: "OVERRIDE 77777777" }, true);
+  assert.equal(blocked.overrideId, "66666666");
+  assert.match(blocked.error, /rating report/);
+  assert.equal(t.register({ ...fields, membershipOverride: "OVERRIDE 66666666" }, true).ok, true);
+  assert.match(rowsOf(t.sheets.Entries)[0]["Added by"], /membership override/);
+  assert.match(t.mail[0].body, /2026-11-15/);
+});
+
 // A whole month registered by 66666666, Ash, who gave ann@example.com; mail holds what was sent.
 function monthOfAsh() {
   const t = load({ Entries: [] });
@@ -889,6 +917,13 @@ function monthOfAsh() {
     id: "66666666", last: "Ash", email: "ann@example.com", ...fields } });
   return t;
 }
+
+test("a switch to one night cannot bypass the monthly membership cutoff", () => {
+  const t = monthOfAsh();
+  t.gs.lookup = () => ({ lastName: "Ash", expirationDate: "2026-10-31" });
+  assert.match(t.public({ membershipOverride: "OVERRIDE 66666666" }).error, /2026-11-03/);
+  eq(rowsOf(t.sheets.Entries).map(r => r.Status), ["registered"]);
+});
 
 test("a player switches an unpaid whole month to one night from the Entries page, and gets the night's withdraw link", () => {
   const { gs, sheets, mail } = monthOfAsh();

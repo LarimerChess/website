@@ -138,7 +138,7 @@ test("grant protects active unsettled entries, trusted contact and future regist
   const { ctx } = f;
   ctx.clubEvents = () => ({ "classic/2026-08-01": { first: "2026-08-01", label: "August 1", name: "Classic" },
     "classic/2026-08-02": { first: "2026-08-02", label: "August 2", name: "Classic" } });
-  ctx.lookup = () => ({ firstName: "Test", lastName: "Player", ratings: [] });
+  ctx.lookup = () => ({ firstName: "Test", lastName: "Player", expirationDate: "2027-01-01", ratings: [] });
   ctx.barred = () => false;
   ctx.price = () => 20;
   ctx.ratingFee = () => 0;

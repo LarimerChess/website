@@ -32,6 +32,7 @@ registration.on("request", async (request) => {
       const message = sent.last === "Kid" ? `Test ${sent.last} is registered. A confirmation is on its way to ${sent.email}.`
         : `Test ${sent.last} is registered for Saturday, November 7, 2026. Due when you arrive: $15 (adult).`;
       const answer = sent.last === "Twin" ? { error: "Test Twin is already registered for Saturday, November 7, 2026." }
+        : sent.last === "Short" ? { error: "US Chess membership expiration. Renew at https://new.uschess.org/join-us-chess and try again.", renew: true }
         : { ok: true, message, settled: sent.last === "Kid" };
       request.respond({ headers, contentType: "application/json", body: JSON.stringify(answer) });
     } else {
@@ -65,6 +66,10 @@ if (registerPath) {
   // Remembered players: a second registration goes first in the list, and after a reload
   // each fills the form in one tap and can be forgotten.
   await registration.goto(base + registerPath, { waitUntil: "networkidle0" });
+  await registration.$eval("#register-last", (field) => { field.value = "Short"; });
+  await registration.click(".register-form button[type=submit]");
+  await registration.waitForSelector('.register-status a[href="https://new.uschess.org/join-us-chess"]');
+  pass("A blocked player stays on the form with a US Chess renewal link");
   await registration.$eval("#register-id", (field) => { field.value = "87654321"; });
   await registration.$eval("#register-last", (field) => { field.value = "Kid"; });
   await registration.$eval("#register-phone", (p) => { p.value = ""; });
@@ -86,7 +91,7 @@ if (registerPath) {
     phone: document.querySelector("#register-phone").value, website: document.querySelector("#register-website").value, focus: document.activeElement.matches("#register-date, button[type=submit]") }));
   filled.id === "12345678" && filled.last === "Player" && filled.email === "test@example.com" && filled.phone === "970 555 0123"
     && !filled.website && filled.focus
-    && posted.length === 2 ? pass(`${registerPath} fills in a saved player without registering`) : fail(`${registerPath} filled ${JSON.stringify(filled)}`);
+    && posted.length === 3 ? pass(`${registerPath} fills in a saved player without registering`) : fail(`${registerPath} filled ${JSON.stringify(filled)}`);
   const reordered = await saved();
   JSON.stringify(reordered) === JSON.stringify(["Test Player (12345678)", "Test Kid (87654321)"])
     ? pass(`${registerPath} moves the player picked to the front of the saved list`) : fail(`${registerPath} after a pick: ${JSON.stringify(reordered)}`);
@@ -116,7 +121,7 @@ if (registerPath) {
   const unremembered = await registration.evaluate(() => ({ hidden: document.querySelector(".register-saved").hidden,
     stored: localStorage.getItem("lccc-register-players"), checked: document.querySelector("#register-remember").checked }));
   guestPayment.pathname === "/pay/" && guestPayment.searchParams.get("uscfid") === "12345678"
-    && posted.length === 3 && unremembered.hidden && unremembered.stored === null && unremembered.checked
+    && posted.length === 4 && unremembered.hidden && unremembered.stored === null && unremembered.checked
     ? pass(`${registerPath} doesn't save a player when Remember is unchecked`) : fail(`${registerPath} unchecked Remember: ${JSON.stringify(unremembered)}`);
   // A player already registered is saved too: the script has accepted their ID and last name.
   for (const [field, value] of [["#register-id", "11223344"], ["#register-last", "Twin"], ["#register-email", "twin@example.com"]]) {
@@ -257,6 +262,7 @@ await desk.evaluateOnNewDocument(() => {
 });
 desk.on("pageerror", (error) => fail(`JavaScript error on /td/: ${error.message}`));
 const deskCalls = [];
+let blockMembership = false;
 const deskHosts = new Set();
 await desk.setRequestInterception(true);
 desk.on("request", async (request) => {
@@ -270,6 +276,8 @@ desk.on("request", async (request) => {
     const p = Object.fromEntries(new URLSearchParams(request.postData() || ""));
     deskCalls.push(p);
     const body = p.password !== "secret" ? { error: "Wrong password.", login: true }
+      : blockMembership && p.action === "register" && !p.membershipOverride
+        ? { error: "Do not override. The rating report is at risk.", overrideId: p.id }
       : { login: { ok: true },
           choices: { choices: [{ key: "club-night/2026-10", name: "Club Night", label: "all Mondays in October 2026", kind: "month", first: "2026-10-12" }] },
           people: { players: [{ id: "12345678", name: "Test Player", state: "", rating: "1500", expires: "2027-01-31", known: true,
@@ -429,6 +437,28 @@ sentByDesk.event === "club-night" && sentByDesk.date === "2026-10" && sentByDesk
   ? pass("TD desk finds a player and registers them") : fail(`TD desk sent ${JSON.stringify(sentByDesk)}`);
 whileSaving.field === "" && whileSaving.pending === 1 && whileSaving.overlay && registrations.length === 2
   ? pass("TD desk shows its busy overlay while saving, then takes the next player") : fail(`TD desk while saving: ${JSON.stringify(whileSaving)}`);
+blockMembership = true;
+await desk.type("#td-player", "test pl");
+await desk.waitForSelector("#td-players:not([hidden]) [role=option]");
+await desk.keyboard.press("ArrowDown");
+await desk.keyboard.press("Enter");
+await desk.click(".td-register button[type=submit]");
+await desk.waitForSelector(".td-membership[open]");
+await desk.click('.td-membership [value="cancel"]');
+await desk.waitForSelector(".td-save-failed button");
+await desk.click(".td-save-failed button");
+await desk.waitForSelector(".td-membership[open]");
+await desk.click(".td-membership summary");
+await desk.type("#td-override", "OVERRIDE 1234567");
+const overrideButton = '.td-membership [value="override"]';
+if (!await desk.$eval(overrideButton, b => b.disabled)) fail("Partial ID unlocked the membership override");
+await desk.type("#td-override", "8");
+await desk.click(overrideButton);
+await desk.waitForFunction(() => document.querySelectorAll(".td-save-done").length === 3);
+blockMembership = false;
+const overrides = deskCalls.filter(c => c.membershipOverride);
+overrides.length === 1 && overrides[0].membershipOverride === "OVERRIDE 12345678"
+  ? pass("TD can cancel, retry and explicitly override for one player") : fail("Unexpected membership override");
 await desk.click(".td-entries tbody tr td:nth-child(9) button");
 await desk.waitForFunction(() => document.querySelector(".td-register-status").textContent.includes("paid $15"));
 deskCalls.some((c) => c.action === "paid" && c.token === "t1" && c.amount === "16.50" && c.by === "cash") ? pass("TD desk marks a player paid in cash")

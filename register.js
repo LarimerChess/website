@@ -338,6 +338,13 @@ if (!dateField) {
       if (zeroByes.length) body.set("zeroByes", zeroByes.join(", "));
       const result = await postRegistration(body);
       status.textContent = result.message || result.error;
+      if (result.renew) {
+        const url = "https://new.uschess.org/join-us-chess";
+        const [before, after] = result.error.split(url);
+        status.replaceChildren(before, Object.assign(document.createElement("a"), {
+          href: url, target: "_blank", rel: "noopener", textContent: "US Chess (opens in a new tab)",
+        }), after);
+      }
       // What's saved is what the player typed, once the script has accepted it: a registration,
       // or a player already registered. US Chess's spelling of the name only labels the saved player.
       const already = result.error?.match(/^(.+?) is already registered\b/);

@@ -1034,7 +1034,7 @@ function choices() {
   return Object.entries(events)
     .filter(([key, e]) => e.last >= today || registered.has(key) || (started.has(key) && !rated(key)))
     .map(([key, e]) => ({ key, name: e.name, label: e.label, kind: e.kind, first: e.first, format: e.format || "",
-      rounds: e.rounds || "", closed: Boolean(e.closed) }))
+      membershipThrough: membershipThrough_(key, events), rounds: e.rounds || "", closed: Boolean(e.closed) }))
     .sort((a, b) => a.first.localeCompare(b.first) || (a.kind === "month" ? -1 : 1));
 }
 
@@ -1070,9 +1070,14 @@ function clubEvents(fresh = false) {
   const events = JSON.parse(UrlFetchApp.fetch(SITE + "/events.json").getContentText());
   const out = {};
   const add = (key, e, kind, label) => {
+    let last = e.start.slice(0, 10);
+    if (kind === "entry" && e.end && e.end.slice(0, 10) > last) {
+      // The end date of an all-day calendar event is exclusive.
+      last = e.allDay ? new Date(Date.parse(e.end.slice(0, 10)) - 86400000).toISOString().slice(0, 10) : e.end.slice(0, 10);
+    }
     out[key] = {
       event: key.split("/")[0], name: e.title.replace(/^Larimer County Chess Club\s*/, ""), page: e.page, kind,
-      label, closes: e.start, first: out[key] ? out[key].first : e.start.slice(0, 10), last: e.start.slice(0, 10),
+      label, closes: e.start, first: out[key] ? out[key].first : e.start.slice(0, 10), last,
       closed: e.tags.includes("invitational"), format: e.pairing || "", rounds: e.rounds || "", location: e.location || "",
       scheduledStart: e.allDay ? "" : e.start,
       roundTimes: kind === "entry" && !e.allDay && e.start.slice(0, 10) === e.end?.slice(0, 10)
@@ -1115,7 +1120,12 @@ function clubEvents(fresh = false) {
   }
   // The calendar drops an event once its day is over, but the desk still has to report its tournament.
   for (const r of table("Tournaments").rows) {
-    if (!r.Key || out[r.Key]) continue;
+    if (!r.Key) continue;
+    if (out[r.Key]) {
+      const final = roundDates(r).filter(Boolean).sort().pop();
+      if (final > out[r.Key].last) out[r.Key].last = final;
+      continue;
+    }
     const [name, date] = r.Key.split("/");
     const dates = r["Round dates"] ? JSON.parse(r["Round dates"]) : [date.length === 7 ? `${date}-01` : date];
     const noon = new Date(`${dates[0]}T12:00:00Z`);
@@ -3588,6 +3598,34 @@ function refund(token, amount, by, td) {
   }
 }
 
+/** A single club night is part of the monthly Swiss and its rating report. */
+function membershipThrough_(key, events) {
+  const event = events[key];
+  const month = event.kind === "night" && events[key.slice(0, -3)];
+  const last = month && month.last > event.last ? month.last : event.last || event.first;
+  const date = new Date(last + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + 8);
+  return date.toISOString().slice(0, 10);
+}
+
+function checkMembership_(p, td, id, name, expiration, events) {
+  const key = `${p.event}/${p.date}`;
+  const through = membershipThrough_(key, events);
+  const date = String(expiration || "").slice(0, 10);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))
+    && new Date(date).toISOString().startsWith(date);
+  if (valid && date >= through) return {};
+  const issue = valid ? `US Chess membership expiration: ${date}.` : "We couldn't verify the US Chess membership expiration date.";
+  const finalRound = events[key].kind === "night" ? "the monthly tournament's final round" : "the final round";
+  const warning = `${issue} The club requires membership through ${through}, eight days after ${finalRound}.`;
+  if (!td) return { error: `Registration blocked. ${warning} ` + (valid
+    ? "Renew your membership at https://new.uschess.org/join-us-chess and try again."
+    : "Check your membership with US Chess and retry, or contact the tournament director."), renew: valid };
+  if (p.membershipOverride === "OVERRIDE " + id) return { warning };
+  return { overrideId: id, error: `${name} (${id}), ${events[key].name}, ${events[key].label}. ${warning} `
+    + "Do not override this block unless you have verified coverage. We cannot submit the tournament rating report with an ineligible player. Ask the player to renew, then retry." };
+}
+
 /** Registers a player. The desk can supply a category and sign up players for invitationals. */
 function register(p, td, signedIn) {
   // Bots fill in every field; people never see this one.
@@ -3595,7 +3633,8 @@ function register(p, td, signedIn) {
   if (!td && !underLimit()) return { error: "Too many registrations right now. Try again in a minute." };
 
   const key = `${p.event}/${p.date}`;
-  const event = clubEvents()[key];
+  const events = clubEvents();
+  const event = events[key];
   if (!event || (event.closed && !td)) return { error: "That event isn't open for registration." };
   const id = String(p.id || "").trim();
   if (!/^\d{8}$/.test(id)) return { error: "A US Chess ID is eight digits." };
@@ -3620,6 +3659,8 @@ function register(p, td, signedIn) {
     return { error: td ? `${name} is barred from club events${bar.until ? " until " + bar.until : ""}. See the Incidents tab.`
       : "Online registration isn't available for this player. Questions: president@larimerchess.org" };
   }
+  const membership = checkMembership_(p, td, id, name, member.expirationDate, events);
+  if (membership.error) return membership;
   const category = td && CATEGORIES.includes(p.category) ? p.category : ageCategory(id, event.first);
   const house = td && p.house === "1";
   if (house && event.format === "arena") return { error: "A house player needs Swiss pairings." };
@@ -3660,7 +3701,7 @@ function register(p, td, signedIn) {
       "US Chess ID": id, Name: name, Category: category || "", "House player": house ? "yes" : "", Amount: amount === null ? "" : money(amount),
       "Regular rating": rating(member, "R"), "Quick rating": rating(member, "Q"),
       "Membership expires": member.expirationDate || "", Email: email, Status: "registered",
-      "Added by": !td ? "online" : signedIn ? `TD (${signedIn.name})` : "TD", Token: token, Phone: phone,
+      "Added by": !td ? "online" : (signedIn ? `TD (${signedIn.name})` : "TD") + (membership.warning ? " (membership override)" : ""), Token: token, Phone: phone,
       "Rating fee": ratingDue === null ? "" : money(ratingDue), Byes: byes.join(", "),
       "Zero-point byes": zeros.join(", "),
     };
@@ -3691,8 +3732,8 @@ function register(p, td, signedIn) {
     : owed === 0 ? `Nothing more is due: what was paid for its nights covers it.`
     : `Entry fee due: $${money(owed)} (${category.toLowerCase()}${credit}).`
       + ` Paying by card at the door adds ${card.percent}% + $${money(card.fixed)}.`;
-  const lapsed = member.expirationDate && member.expirationDate < event.first
-    ? `The US Chess membership expires ${member.expirationDate}, before this event. Renew it before you play.`
+  const lapsed = membership.warning
+    ? `${membership.warning} Please confirm your renewal with the TD before playing.`
     : "";
   const asking = zeros.length ? `Byes asked for: ${byesText(byes, zeros)}.`
     : !byes.length ? "" : event.kind === "month" ? `Nights you'll miss: ${andList(byes.map(nightLabel))}.`
@@ -5619,15 +5660,19 @@ function testBalanceMode_() {
 function toNight(p, td) {
   if (!td && !underLimit()) return { error: "Too many changes right now. Try again in a minute." };
   const key = `${p.event}/${p.date}`;
-  const night = clubEvents()[key];
+  const events = clubEvents();
+  const night = events[key];
   if (!night || night.kind !== "night") return { error: "That isn't one of the month's nights." };
   if (!td && night.closed) return { error: "Only the TD can register players for this night." };
   const id = String(p.id || "").trim();
+  let verifiedExpiration;
   if (!td) {
+    if (!/^\d{8}$/.test(id)) return { error: "A US Chess ID is eight digits." };
     const member = lookup(id);
     if (member === null) return { error: "US Chess has no member with that ID." };
     if (!member) return { error: "US Chess didn't answer. Try again in a few minutes." };
     if (letters(member.lastName) !== letters(p.last)) return { error: "That last name doesn't match the US Chess ID." };
+    verifiedExpiration = member.expirationDate;
   }
   const lock = lockTournaments();
   let row, name, over, due;
@@ -5641,6 +5686,16 @@ function toNight(p, td) {
     if (!td && String(month[col.Email]).toLowerCase() !== String(p.email || "").trim().toLowerCase()) {
       return { error: "That email doesn't match the registration." };
     }
+    const playerId = month[col["US Chess ID"]];
+    let expiration = td ? month[col["Membership expires"]] : verifiedExpiration;
+    let membership = checkMembership_(p, td, playerId, name, expiration, events);
+    if (td && (membership.error || membership.warning)) {
+      const fresh = lookup(playerId);
+      if (!fresh) return { error: "Could not confirm the member with US Chess. Check the ID and retry." };
+      expiration = fresh.expirationDate;
+      membership = checkMembership_(p, td, playerId, name, expiration, events);
+    }
+    if (membership.error) return membership;
     const book = readPayments_();
     const held = ledgerByToken(book)[month[col.Token]] || { received: 0, entry: 0, rating: 0 };
     if (!td && held.received) {
@@ -5651,8 +5706,8 @@ function toNight(p, td) {
     const ratingDue = house ? 0 : ratingFee(night, prices().fees);
     row = { ...partyOf(month, col), Date: p.date, Registered: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm"),
       Category: month[col.Category], "House player": house ? "yes" : "", Amount: amount === null ? "" : money(amount), "Regular rating": month[col["Regular rating"]],
-      "Quick rating": month[col["Quick rating"]], "Membership expires": month[col["Membership expires"]], Email: month[col.Email],
-      Status: "registered", "Added by": !td ? "online" : td.name ? `TD (${td.name})` : "TD", Token: Utilities.getUuid(),
+      "Quick rating": month[col["Quick rating"]], "Membership expires": expiration || "", Email: month[col.Email],
+      Status: "registered", "Added by": !td ? "online" : (td.name ? `TD (${td.name})` : "TD") + (membership.warning ? " (membership override)" : ""), Token: Utilities.getUuid(),
       Phone: month[col.Phone], "Rating fee": ratingDue === null ? "" : money(ratingDue) };
     const assistance = assistanceState_();
     const player = row["US Chess ID"];
