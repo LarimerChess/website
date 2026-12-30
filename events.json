@@ -3571,30 +3571,6 @@
   "description": "Cost: entry fee; amounts on the tournament page.\nTime control: G/90;+30\n\n2027 Colorado State Senior Championship (SENIORS ONLY), a weekend chess tournament.\n\nRun by Andy Starr. Not organized by the Larimer County Chess Club.\n\nDetails and registration: https://coloradochess.com/tournament/2027-colorado-state-senior-championship/\n\nChatfield High School\nLittleton, CO"
  },
  {
-  "title": "2027 Colorado State Scholastic Championship",
-  "calendar": "club",
-  "organizer": "",
-  "tags": [
-   "tournament",
-   "all-ages",
-   "rated",
-   "regular",
-   "quick"
-  ],
-  "url": "https://coloradochess.com/tournament/2027-colorado-state-scholastic-championship/",
-  "price": "",
-  "pairing": "",
-  "rounds": "",
-  "page": "",
-  "start": "2027-03-06T09:00:00-07:00",
-  "end": "2027-03-07T14:30:00-07:00",
-  "allDay": false,
-  "location": "Chatfield High School, Littleton, CO",
-  "place": {},
-  "city": "Littleton",
-  "description": "Cost: entry fee; amounts on the tournament page.\nTime control: G/45;d5\n\n2027 Colorado State Scholastic Championship, a weekend chess tournament.\n\nRun by Andy Starr. Not organized by the Larimer County Chess Club.\n\nDetails and registration: https://coloradochess.com/tournament/2027-colorado-state-scholastic-championship/\n\nChatfield High School\nLittleton, CO"
- },
- {
   "title": "Drop-In Open Chess (ages 55+) at Chilson Senior Center",
   "calendar": "community",
   "organizer": "Chilson Senior Center",
